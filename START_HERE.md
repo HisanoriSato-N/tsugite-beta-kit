@@ -27,6 +27,8 @@
 1. このフォルダ（`logimanual-beta-kit`）を、パソコンの好きな場所に置きます
    - GitHub から：`git clone <受け取ったURL>` ／ ZIP から：ダウンロードして展開
 2. このフォルダで Claude Code を開きます（ターミナルで `cd logimanual-beta-kit` → `claude`）
+   - 初めて開くと「このフォルダを信頼しますか（Do you trust the files in this folder?）」と聞かれます。「Yes」を選んでください（確認用のコマンドが、毎回の許可なしで動くようになります）
+   - そのほかのコマンドは、実行の前に「実行してよいですか」と聞かれます。内容を見て「Yes」で進めてください
 3. こう伝えます：
 
 > **この LogiManual（β版）を実装して**
