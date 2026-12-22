@@ -1,0 +1,50 @@
+key: hazmat
+name: 危険物
+manual_type: fieldwork
+description: 消防法等で定める危険物の保管・入出庫・小分け・取扱作業。最高レベルの安全要件。
+
+detection:
+  keywords:
+    - { word: 危険物, weight: 4 }
+    - { word: SDS, weight: 3 }
+    - { word: 国連番号, weight: 3 }
+    - { word: 引火, weight: 3 }
+    - { word: 火気厳禁, weight: 3 }
+    - { word: GHS, weight: 2 }
+    - { word: 消防法, weight: 3 }
+    - { word: 第四類, weight: 2 }
+    - { word: 漏えい, weight: 2 }
+    - { word: 防爆, weight: 2 }
+
+sections:
+  - { kind: safety,          title: 安全上の注意 }
+  - { kind: overview,        title: 作業概要 }
+  - { kind: tools,           title: 使用する工具・保護具 }
+  - { kind: environment,     title: 作業環境 }
+  - { kind: keypoints,       title: 重要ポイント（3つの急所） }
+  - { kind: steps,           title: 詳細手順 }
+  - { kind: ng,              title: NG集 }
+  - { kind: quality,         title: 品質確認 }
+  - { kind: troubleshooting, title: トラブルシューティング }
+  - { kind: glossary,        title: 用語集 }
+
+default_ppe: [safety_shoes, helmet, gloves, safety_glasses, dust_mask]
+default_hazards: [hazmat_exposure, fall_from_height, heavy_load, slip_trip, caught_in]
+
+default_safety_notes:
+  - 取扱前に必ず該当物質のSDSを確認し、危険有害性・指定保護具・応急措置を把握する。
+  - 火気厳禁。指定数量・離隔距離・換気・静電気対策（防爆/接地）を順守する。
+  - 漏えい時は拡散防止（堰・吸着材）と中和、立入規制、関係先への通報を行う。
+  - 国連番号・GHSラベル・危険物表示を確認し、混載禁止の組合せを避ける。
+
+typical_steps:
+  - { title: "❶ 対象危険物の『SDS／危険物表示』を確認します", op: "操作: ❶SDSを確認 → ❷区分/数量を把握", critical: true, danger: "⚠ 危険: SDS未確認での取扱は厳禁。危険有害性と保護具を必ず確認する。" }
+  - { title: "❷ 指定の『保護具』を着用し換気・火気を確認します", op: "操作: ❶保護具着用 → ❷換気/火気を確認", critical: true, danger: "⚠ 危険: 引火・有害蒸気の恐れ。火気厳禁・換気確保を確認してから着手。" }
+  - { title: "❸ 『危険物容器』を指定方法で開封・小分けします", op: "操作: ❶接地を確認 → ❷静かに開封 → ❸こぼさず小分け", critical: true, danger: "⚠ 危険: 静電気着火・飛散の恐れ。接地・密閉ゴーグルを徹底する。" }
+  - { title: "❹ 『容器表示』を貼り替え保管区分どおりに格納します", op: "操作: ❶表示を貼付 → ❷区分どおり格納", critical: true }
+  - { title: "❺ 取扱記録（数量・ロット・残量）を登録します", op: "操作: ❶数量記録 → ❷残量を確定", critical: false }
+
+quality_checks:
+  - SDS確認・指定保護具着用・換気/火気確認が記録されていること。
+  - 危険物表示・保管区分・指定数量が法令どおりであること。
+  - 漏えい・飛散がなく、容器が確実に密閉されていること。

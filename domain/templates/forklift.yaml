@@ -1,0 +1,49 @@
+key: forklift
+name: フォークリフト
+manual_type: fieldwork
+description: フォークリフトによる荷役（パレット運搬・段積み・トラック積込）作業。
+
+detection:
+  keywords:
+    - { word: フォークリフト, weight: 3 }
+    - { word: フォーク, weight: 2 }
+    - { word: リーチ, weight: 2 }
+    - { word: カウンター, weight: 1 }
+    - { word: 爪, weight: 2 }
+    - { word: マスト, weight: 2 }
+    - { word: 荷役, weight: 2 }
+    - { word: パレット, weight: 1 }
+    - { word: 運転, weight: 1 }
+    - { word: 段積み, weight: 1 }
+
+sections:
+  - { kind: safety,          title: 安全上の注意 }
+  - { kind: overview,        title: 作業概要 }
+  - { kind: tools,           title: 使用する工具・保護具 }
+  - { kind: environment,     title: 作業環境 }
+  - { kind: keypoints,       title: 重要ポイント（3つの急所） }
+  - { kind: steps,           title: 詳細手順 }
+  - { kind: ng,              title: NG集 }
+  - { kind: quality,         title: 品質確認 }
+  - { kind: troubleshooting, title: トラブルシューティング }
+  - { kind: glossary,        title: 用語集 }
+
+default_ppe: [safety_shoes, helmet, hi_vis_vest]
+default_hazards: [forklift_path, caught_in, falling_object, fall_from_height]
+
+default_safety_notes:
+  - 運転は有資格者（フォークリフト運転技能講習修了等）に限る。始業前点検を実施する。
+  - 走行時は爪を低く保ち、視界不良時は後進・誘導者を活用。歩行者・他車との接触に注意。
+  - 爪の下・吊り上げ荷の下に人を入れない。急発進・急旋回・荷を高く上げたままの走行をしない。
+
+typical_steps:
+  - { title: "❶ 車体の『始業前点検表』に沿って各部を点検します", op: "操作: ❶各部点検 → ❷異常有無を記録", critical: true }
+  - { title: "❷ シートベルトを締め『パレット』正面に正対します", op: "操作: ❶ベルト着用 → ❷正対", critical: true, danger: "⚠ 危険: 転倒時はシートベルトと安全フレームが身体を守る。必ず着用。" }
+  - { title: "❸ 『フォークの爪』を差込口へ水平に差し込みます", op: "操作: ❶爪を水平に → ❷奥まで差込", critical: true, danger: "⚠ 危険: 爪と床・荷の間は挟まれ危険。差込時は周囲の人を遠ざける。" }
+  - { title: "❹ 荷を低く保持し走行・運搬します", op: "操作: ❶やや後傾で保持 → ❷低く構えて走行", critical: false }
+  - { title: "❺ 目的位置で『荷』を静かに降ろし爪を抜きます", op: "操作: ❶水平に降ろす → ❷爪を抜く → ❸後退確認", critical: false }
+
+quality_checks:
+  - 始業前点検が記録され、異常がない状態で運転していること。
+  - 荷を破損・荷崩れさせずに所定位置へ運搬できていること。
+  - 走行中に歩行者・障害物との接触がないこと。

@@ -1,0 +1,84 @@
+# LogiManual β — 手元のパソコンだけで動かす構成（クラウド不要）
+# 起動: docker compose up -d --build   停止: docker compose down
+#
+# β配布キットでの変更点（元の構成から）:
+#  - db / redis はパソコンの外に出さない（ポートを開けない。ほかのソフトとぶつからない）
+#  - api / web は「このパソコンの中だけ」で開く（127.0.0.1。ログイン機能が無いため同じWi-Fiの他人に見せない）
+#  - web には鍵を渡さない（.env を読ませない）
+#  - 文字起こしモデルの置き場（whisper_cache）を残し、2回目から速くする
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-logimanual}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-logimanual}
+      POSTGRES_DB: ${POSTGRES_DB:-logimanual}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-logimanual}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build: ./api
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      - media:/storage
+    restart: unless-stopped
+
+  worker:
+    build: ./worker
+    env_file: .env
+    # domain（作業の型・プロンプト集）は worker のビルドの外にあるため、
+    # 読み取り専用で差し込み PYTHONPATH に載せる（この構成は崩さないこと）。
+    environment:
+      PYTHONPATH: /app/worker:/app:/domain_pack
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - media:/storage
+      - ./domain:/domain_pack/domain:ro
+      - whisper_cache:/root/.cache/huggingface
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      args:
+        # ブラウザから見た API の場所（ビルド時に焼き込まれる）
+        NEXT_PUBLIC_API_BASE_URL: http://localhost:${API_PORT:-8000}
+        # 物流改善メニュー（オプション）: 1=出す ／ 0=隠す
+        NEXT_PUBLIC_SHOW_OPS: ${SHOW_OPS_MENU:-1}
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    restart: unless-stopped
+
+volumes:
+  db_data:
+  media:
+  whisper_cache:

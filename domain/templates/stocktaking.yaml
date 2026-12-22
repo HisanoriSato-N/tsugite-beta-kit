@@ -1,0 +1,49 @@
+key: stocktaking
+name: 棚卸
+manual_type: fieldwork
+description: 実在庫を計数し、帳簿在庫と照合して在庫差異を是正する作業。
+
+detection:
+  keywords:
+    - { word: 棚卸, weight: 3 }
+    - { word: 実地棚卸, weight: 3 }
+    - { word: 循環棚卸, weight: 2 }
+    - { word: 在庫差異, weight: 2 }
+    - { word: 帳簿在庫, weight: 2 }
+    - { word: カウント, weight: 1 }
+    - { word: 数え, weight: 1 }
+    - { word: 照合, weight: 1 }
+    - { word: 棚札, weight: 2 }
+    - { word: 実数, weight: 1 }
+
+sections:
+  - { kind: safety,          title: 安全上の注意 }
+  - { kind: overview,        title: 作業概要 }
+  - { kind: tools,           title: 使用する工具・保護具 }
+  - { kind: environment,     title: 作業環境 }
+  - { kind: keypoints,       title: 重要ポイント（3つの急所） }
+  - { kind: steps,           title: 詳細手順 }
+  - { kind: ng,              title: NG集 }
+  - { kind: quality,         title: 品質確認 }
+  - { kind: troubleshooting, title: トラブルシューティング }
+  - { kind: glossary,        title: 用語集 }
+
+default_ppe: [safety_shoes, gloves, hi_vis_vest]
+default_hazards: [fall_from_height, falling_object, forklift_path, slip_trip]
+
+default_safety_notes:
+  - 高所ラックの計数は昇降設備・安全帯を使い、棚に登らない。上段品の落下に注意する。
+  - 棚卸中も場内のフォークリフト動線に注意し、立入区画を明確にする。
+  - 計数のために荷を移動する際は荷崩れ・転倒に注意する。
+
+typical_steps:
+  - { title: "❶ 担当区画の『棚卸リスト（棚札）』を確認します", op: "操作: ❶区画を確認 → ❷リストを準備", critical: false }
+  - { title: "❷ ロケーション『A-12-3』の表示と対象を照合します", op: "操作: ❶番地をスキャン → ❷対象SKUを確認", critical: true }
+  - { title: "❸ 現品の『実数』を数えハンディに入力します", op: "操作: ❶実数を計数 → ❷数量入力", critical: true }
+  - { title: "❹ 帳簿在庫との差異を確認し再カウントします", op: "操作: ❶差異を表示 → ❷差異品は再計数", critical: true }
+  - { title: "❺ 区画完了を登録し次区画へ進みます", op: "操作: ❶完了登録 → ❷次区画へ", critical: false }
+
+quality_checks:
+  - 全ロケーション・全SKUが計数済みで、計数漏れがないこと。
+  - 在庫差異が許容範囲内、または差異原因が記録されていること。
+  - 二重計数・計数飛ばしが起きていないこと。

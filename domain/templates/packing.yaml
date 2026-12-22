@@ -1,0 +1,49 @@
+key: packing
+name: 梱包・包装
+manual_type: fieldwork
+description: 出荷品を破損なく安全に梱包し、封かん・ラベル貼付までを行う作業。
+
+detection:
+  keywords:
+    - { word: 梱包, weight: 3 }
+    - { word: 包装, weight: 3 }
+    - { word: 封かん, weight: 2 }
+    - { word: 緩衝材, weight: 2 }
+    - { word: ストレッチフィルム, weight: 2 }
+    - { word: PPバンド, weight: 2 }
+    - { word: 段ボール, weight: 1 }
+    - { word: テープ, weight: 1 }
+    - { word: 結束, weight: 2 }
+    - { word: 養生, weight: 1 }
+
+sections:
+  - { kind: safety,          title: 安全上の注意 }
+  - { kind: overview,        title: 作業概要 }
+  - { kind: tools,           title: 使用する工具・保護具 }
+  - { kind: environment,     title: 作業環境 }
+  - { kind: keypoints,       title: 重要ポイント（3つの急所） }
+  - { kind: steps,           title: 詳細手順 }
+  - { kind: ng,              title: NG集 }
+  - { kind: quality,         title: 品質確認 }
+  - { kind: troubleshooting, title: トラブルシューティング }
+  - { kind: glossary,        title: 用語集 }
+
+default_ppe: [safety_shoes, cut_resistant_gloves, safety_glasses]
+default_hazards: [cut_laceration, heavy_load, slip_trip]
+
+default_safety_notes:
+  - カッターは刃を最小限に出し、切る方向に手や体を置かない。使用後は刃を収納する。
+  - PPバンドの結束・切断時は跳ね返りに注意し、保護メガネを着用する。
+  - 重量物の箱詰めは腰を痛めない姿勢で行い、必要に応じて補助具を使う。
+
+typical_steps:
+  - { title: "❶ 作業台の『出荷品』とリストの内容を照合します", op: "操作: ❶現品を確認 → ❷数量を照合", critical: true }
+  - { title: "❷ 適切なサイズの『段ボール』を選び底面をテープで封かんします", op: "操作: ❶箱を組む → ❷底を十字貼り", critical: false }
+  - { title: "❸ 『緩衝材』を入れ製品を固定します", op: "操作: ❶緩衝材を敷く → ❷製品を入れる → ❸隙間を埋める", critical: false }
+  - { title: "❹ 上面を封かんし『PPバンド』で結束します", op: "操作: ❶上面を封かん → ❷バンド結束", critical: true }
+  - { title: "❺ 所定位置に『送り状ラベル』を貼付します", op: "操作: ❶ラベルを確認 → ❷規定位置に貼付", critical: false }
+
+quality_checks:
+  - 同梱内容・数量が出荷指示と一致していること。
+  - 封かん・結束が確実で、輸送中に開かないこと。
+  - ラベルの宛先・荷姿表示が正しく貼られていること。

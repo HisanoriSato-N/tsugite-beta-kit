@@ -1,0 +1,97 @@
+{# Markdown rendering of a LogiManual manual #}
+# {{ manual.title }}
+
+{% if manual.doc_number %}**{{ L.meta_docnum }}:** {{ manual.doc_number }}　{% endif %}**{{ L.meta_version }}:** {{ manual.version }}　**{{ L.meta_created }}:** {{ date }}
+
+{% if manual_url %}
+> {{ L.qr_caption }}: [{{ manual_url }}]({{ manual_url }})
+> {{ L.qr_note }}
+{% endif %}
+
+> **{{ L.disclaimer_title }}**
+> {{ L.disclaimer_body.format(model=model_id) }}
+
+{% for section in sections %}
+## {% if section.kind == 'safety' %}🦺 {% endif %}{{ section.title }}
+{% if section.body_md %}
+{{ section.body_md }}
+{% endif %}
+{% for step in section.steps %}
+### {% if step.is_critical %}{{ L.critical_prefix }} {% endif %}{{ step.step_no }}. {{ step.title }}
+
+{% if step.frame_url %}![step {{ step.step_no }}]({{ step.frame_url }})
+{% endif %}
+{{ step.description_md }}
+{% if step.op_box_md %}
+> **{{ L.op_label }}** {{ step.op_box_md }}
+{% endif %}
+{% if step.safety_warning %}
+> {{ L.danger_label }} {{ step.safety_warning }}
+{% endif %}
+{% if step.timestamp_sec is not none and step.youtube_url %}
+🎬 [{{ L.video_text }} ({{ '%.1f' % step.timestamp_sec }}s)]({{ step.youtube_url }})
+{% endif %}
+{% endfor %}
+{% endfor %}
+{% if analysis and analysis.steps %}
+## {{ L.analysis_title }}
+
+{{ L.analysis_note.format(rate=analysis.hourly_rate_jpy) }}
+
+| {{ L.th_step }} | {{ L.th_time }} | {{ L.th_share }} | {{ L.th_cost }} |
+|---|---|---|---|
+{% for s in analysis.steps %}| {{ s.step_no }}. {{ s.title }}{% if s.is_bottleneck %} {{ L.longest_tag }}{% endif %}{% if s.is_critical %} {{ L.critical_tag }}{% endif %} | {% if s.duration_sec is not none %}{{ '%.1f' % s.duration_sec }}{{ L.unit_sec }}{% else %}—{% endif %} | {% if s.share_pct is not none %}{{ '%.0f' % s.share_pct }}%{% else %}—{% endif %} | {% if s.cost_jpy is not none %}{{ L.approx }}{{ s.cost_jpy }}{{ L.unit_yen }}{% else %}—{% endif %} |
+{% endfor %}
+{% if analysis.total_cycle_sec is not none %}| **{{ L.total_row }}** | **{{ '%.1f' % analysis.total_cycle_sec }}{{ L.unit_sec }}** | 100% | {% if analysis.total_cost_jpy is not none %}**{{ L.approx }}{{ analysis.total_cost_jpy }}{{ L.unit_yen }}**{% else %}—{% endif %} |
+{% endif %}
+{% if analysis.suggestions %}
+{% set speed_sgs = analysis.suggestions | selectattr('kind', 'ne', 'quality') | list %}
+{% set quality_sgs = analysis.suggestions | selectattr('kind', 'eq', 'quality') | list %}
+
+## {{ L.improve_title }}
+{% if speed_sgs %}
+
+### {{ L.speed_title }}
+{% for sg in speed_sgs %}
+
+#### {{ L.suggestion }}{{ loop.index }}: {{ sg.title }}（{{ L.save_arrow }}{{ '%.0f' % sg.expected_savings_sec }}{{ L.unit_sec }}）
+
+- {{ L.target_step }}: {{ sg.target_step_no or L.whole }}｜{{ L.category }}: {{ sg.category_ja }}｜{{ L.difficulty }}: {{ sg.difficulty_ja }}
+- {{ L.suggestion }}: {{ sg.proposal }}
+{% if sg.rationale %}- {{ L.reason }}: {{ sg.rationale }}
+{% endif %}
+{% if sg.caution %}- ⚠{{ L.caution }}: {{ sg.caution }}
+{% endif %}
+{% endfor %}
+{% if analysis.expected_cycle_after_sec is not none and analysis.expected_savings_sec_total %}
+
+**{{ L.total_apply }}:** {{ '%.1f' % analysis.total_cycle_sec }}{{ L.unit_sec }} → {{ L.approx }}{{ '%.1f' % analysis.expected_cycle_after_sec }}{{ L.unit_sec }}{{ L.per_unit }}（{{ L.save_arrow }}{{ '%.0f' % analysis.expected_savings_sec_total }}{{ L.unit_sec }}{% if analysis.expected_savings_cost_jpy is not none %}・{{ L.approx }}{{ analysis.expected_savings_cost_jpy }}{{ L.unit_yen }}{{ L.reduction_suffix }}{% endif %}）
+{% endif %}
+{% endif %}
+{% if quality_sgs %}
+
+### {{ L.quality_title }}
+{% for sg in quality_sgs %}
+
+#### {{ L.suggestion }}{{ loop.index }}: {{ sg.title }}
+
+- {{ L.target_step }}: {{ sg.target_step_no or L.whole }}｜{{ L.category }}: {{ sg.category_ja }}｜{{ L.difficulty }}: {{ sg.difficulty_ja }}
+- {{ L.suggestion }}: {{ sg.proposal }}
+{% if sg.expected_effect %}- {{ L.effect }}: {{ sg.expected_effect }}
+{% endif %}
+{% if sg.rationale %}- {{ L.reason }}: {{ sg.rationale }}
+{% endif %}
+{% if sg.caution %}- ⚠{{ L.caution }}: {{ sg.caution }}
+{% endif %}
+{% endfor %}
+{% endif %}
+
+{{ L.analysis_disclaimer }}
+{% endif %}
+{% endif %}
+{% if glossary %}
+## {{ L.glossary_title }}
+{% for term in glossary %}
+- **{{ term.term }}**: {{ term.definition }}
+{% endfor %}
+{% endif %}

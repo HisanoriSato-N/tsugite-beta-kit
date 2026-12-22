@@ -1,0 +1,85 @@
+{
+ "_note": "mock/engine.js（前年同週の添字を設計書 §5 の t-52 に合わせて修正）を、engines/demo.build_demo_dataset() の出荷明細を週次集計した系列（欠品・販促つき）で node 実行した結果。2026-10-26 に1回だけ作成。テスト時に node は使わない。",
+ "items": {
+  "A-101": {
+   "type": "smooth",
+   "method": "regression",
+   "wape": 0.0475,
+   "adi": 1,
+   "cv2": 0.0546,
+   "capped": 0
+  },
+  "B-205": {
+   "type": "smooth",
+   "method": "regression",
+   "wape": 0.1349,
+   "adi": 1,
+   "cv2": 0.4228,
+   "capped": 0
+  },
+  "C-310": {
+   "type": "smooth",
+   "method": "regression",
+   "wape": 0.0702,
+   "adi": 1,
+   "cv2": 0.0283,
+   "capped": 0
+  },
+  "D-402": {
+   "type": "erratic",
+   "method": "snaive",
+   "wape": 0.1184,
+   "adi": 1,
+   "cv2": 1.0909,
+   "capped": 0
+  },
+  "E-515": {
+   "type": "erratic",
+   "method": "regression",
+   "wape": 0.0698,
+   "adi": 1.0404,
+   "cv2": 0.4976,
+   "capped": 0
+  },
+  "F-620": {
+   "type": "intermittent",
+   "method": "snaive",
+   "wape": 1.963,
+   "adi": 3.4483,
+   "cv2": 0.4253,
+   "capped": 0
+  },
+  "G-733": {
+   "type": "intermittent",
+   "method": "ma8",
+   "wape": 1.1175,
+   "adi": 2,
+   "cv2": 0.2686,
+   "capped": 0
+  },
+  "H-840": {
+   "type": "smooth",
+   "method": "regression",
+   "wape": 0.5259,
+   "adi": 1,
+   "cv2": 0.1491,
+   "capped": 0
+  },
+  "I-951": {
+   "type": "smooth",
+   "method": "ma8",
+   "wape": 0.3084,
+   "adi": 1,
+   "cv2": 0.1838,
+   "capped": 0
+  },
+  "J-060": {
+   "type": "smooth",
+   "method": "regression",
+   "wape": 0.0887,
+   "adi": 1,
+   "cv2": 0.0165,
+   "capped": 0
+  }
+ }
+}

@@ -1,0 +1,49 @@
+key: shipping_loading
+name: 出庫・積込
+manual_type: fieldwork
+description: 出荷品を出庫し、トラック/コンテナへ積み付けて発送する作業。
+
+detection:
+  keywords:
+    - { word: 出庫, weight: 3 }
+    - { word: 積込, weight: 3 }
+    - { word: 積み付け, weight: 2 }
+    - { word: 出荷, weight: 2 }
+    - { word: トラック, weight: 2 }
+    - { word: コンテナ, weight: 2 }
+    - { word: バンニング, weight: 2 }
+    - { word: ドックレベラー, weight: 2 }
+    - { word: 荷積み, weight: 2 }
+    - { word: プラットホーム, weight: 1 }
+
+sections:
+  - { kind: safety,          title: 安全上の注意 }
+  - { kind: overview,        title: 作業概要 }
+  - { kind: tools,           title: 使用する工具・保護具 }
+  - { kind: environment,     title: 作業環境 }
+  - { kind: keypoints,       title: 重要ポイント（3つの急所） }
+  - { kind: steps,           title: 詳細手順 }
+  - { kind: ng,              title: NG集 }
+  - { kind: quality,         title: 品質確認 }
+  - { kind: troubleshooting, title: トラブルシューティング }
+  - { kind: glossary,        title: 用語集 }
+
+default_ppe: [safety_shoes, helmet, gloves, hi_vis_vest]
+default_hazards: [forklift_path, caught_in, fall_from_height, falling_object, heavy_load]
+
+default_safety_notes:
+  - フォークリフトとトラックが交錯するため、動線分離と一旦停止・アイコンタクトを徹底する。
+  - ドックレベラー・荷台端部からの墜落、シャッター/レベラーへの挟まれに注意する。
+  - 段積み荷の真下に立ち入らず、荷崩れ防止に荷締めを行う。
+
+typical_steps:
+  - { title: "❶ 出庫エリアの『出荷一覧』で便・行先・数量を確認します", op: "操作: ❶出荷一覧を確認 → ❷便を照合", critical: true }
+  - { title: "❷ トラックを着車させ『輪止め』を設置します", op: "操作: ❶着車誘導 → ❷輪止め設置", critical: true, danger: "⚠ 危険: 輪止め未設置での荷役は車両逸走の恐れ。必ず設置・エンジン停止を確認。" }
+  - { title: "❸ 『ドックレベラー』を架けて荷台と床面をつなぎます", op: "操作: ❶レベラーを架ける → ❷段差を確認", critical: false }
+  - { title: "❹ 『パレット』を行先順・重量配分を考え積み付けます", op: "操作: ❶重い物を奥/下へ → ❷荷崩れ防止に固定", critical: true }
+  - { title: "❺ 積込数量を照合し封印・伝票を確定します", op: "操作: ❶数量照合 → ❷封印 → ❸伝票確定", critical: false }
+
+quality_checks:
+  - 積込数量・行先が出荷指示と一致していること（誤出荷ゼロ）。
+  - 荷が安定して固定され、輸送中に荷崩れしないこと。
+  - 封印番号・出荷伝票が記録されていること。

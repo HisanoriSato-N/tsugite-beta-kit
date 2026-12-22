@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="{{ manual.language|default('ja') }}">
+<head>
+<meta charset="utf-8">
+<title>{{ manual.title }}</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 16mm;
+    @bottom-center { content: counter(page) " / " counter(pages); font-size: 9pt; color: #888; }
+  }
+  body {
+    font-family: "Noto Sans CJK JP", "Noto Sans JP", sans-serif;
+    color: #222; line-height: 1.7; font-size: 11pt;
+  }
+  h1 { color: #2C3E50; font-size: 22pt; border-bottom: 3px solid #2C3E50; padding-bottom: 8px; }
+  h2 { color: #2C3E50; font-size: 16pt; margin-top: 1.4em; border-left: 6px solid #2C3E50; padding-left: 10px; }
+  h2.safety { color: #D9534F; border-left-color: #D9534F; }
+  h3 { color: #2C3E50; font-size: 13pt; margin-top: 1em; }
+  h3.critical { color: #D9534F; }
+  a { color: #0066CC; text-decoration: none; }
+  img.step-image { max-width: 100%; border: 1px solid #ddd; border-radius: 4px; margin: 8px 0; }
+  .meta { color: #555; font-size: 10pt; margin-bottom: 1em; }
+
+  .ai-disclaimer {
+    background: #FFFBEA; border: 1px dashed #FFDDAA; border-radius: 6px;
+    padding: 14px 18px; margin: 16px 0 24px; font-size: 10.5pt; color: #6b5a16;
+  }
+  .ai-disclaimer .title { font-weight: bold; margin-bottom: 6px; }
+
+  .op-box {
+    background: #EBF5FF; border-left: 4px solid #1a56db;
+    padding: 10px 14px; margin: 10px 0; border-radius: 0 4px 4px 0;
+  }
+  .safety-box {
+    background: #F2DEDE; border-left: 4px solid #D9534F;
+    padding: 10px 14px; margin: 10px 0; border-radius: 0 4px 4px 0;
+  }
+  .hint-box { background: #D1ECF1; padding: 10px 14px; margin: 10px 0; border-radius: 4px; }
+  .warning-box { background: #FFF3CD; padding: 10px 14px; margin: 10px 0; border-radius: 4px; }
+  .video-link { font-size: 10pt; }
+  .glossary li { margin-bottom: 4px; }
+
+  .qr-box {
+    display: flex; align-items: center; gap: 14px;
+    background: #F4F8FF; border: 1px solid #CFE0FF; border-radius: 8px;
+    padding: 12px 16px; margin: 12px 0 20px;
+  }
+  .qr-box img { width: 120px; height: 120px; }
+  .qr-box .qr-caption { font-size: 11pt; font-weight: bold; color: #2C3E50; }
+  .qr-box .qr-url { font-size: 9.5pt; word-break: break-all; }
+
+  /* Markdown由来の本文（section-body / step-desc / op-box 内） */
+  .section-body table, .step-desc table {
+    border-collapse: collapse; width: 100%; font-size: 10.5pt; margin: 8px 0;
+  }
+  .section-body th, .step-desc th {
+    background: #EBF0F7; border: 1px solid #B9C6D8; padding: 6px 9px; text-align: left;
+  }
+  .section-body td, .step-desc td { border: 1px solid #B9C6D8; padding: 6px 9px; }
+  .section-body ul, .section-body ol, .step-desc ul, .step-desc ol {
+    margin: 6px 0; padding-left: 1.4em;
+  }
+  .section-body li, .step-desc li { margin: 2px 0; }
+  .section-body p, .step-desc p { margin: 6px 0; }
+  .section-body h1, .section-body h2, .section-body h3, .section-body h4 {
+    font-size: 12pt; color: #2C3E50; border: none; padding: 0; margin: 10px 0 4px;
+  }
+  .op-box p { display: inline; margin: 0; }
+
+  /* 作業時間・コスト分析 */
+  table.analysis { border-collapse: collapse; width: 100%; font-size: 10.5pt; margin: 10px 0; }
+  table.analysis th { background: #EBF0F7; border: 1px solid #B9C6D8; padding: 6px 9px; text-align: left; }
+  table.analysis td { border: 1px solid #B9C6D8; padding: 6px 9px; }
+  table.analysis td.num { text-align: right; white-space: nowrap; }
+  table.analysis tr.bottleneck td { background: #FDEDEC; }
+  table.analysis tr.total td { background: #F4F6F9; font-weight: bold; }
+  .analysis-note { color: #555; font-size: 10pt; }
+
+  /* AIによる時短改善提案 */
+  .kaizen {
+    border: 1px solid #CFE0FF; border-left: 5px solid #1a56db; border-radius: 0 6px 6px 0;
+    padding: 10px 14px; margin: 10px 0; page-break-inside: avoid;
+  }
+  .kaizen .kaizen-head { font-weight: bold; color: #2C3E50; }
+  .kaizen .save { color: #1a7a4b; font-weight: bold; }
+  .kaizen .kaizen-meta { color: #555; font-size: 9.5pt; margin: 2px 0 6px; }
+  .kaizen .rationale { color: #555; font-size: 10pt; }
+  .kaizen .caution { background: #FFF3CD; padding: 6px 10px; border-radius: 4px; font-size: 10pt; }
+  .kaizen.quality { border-color: #C8E4D5; border-left-color: #1a7a4b; }
+  .kaizen .effect { color: #1a5c3d; font-weight: bold; font-size: 10.5pt; }
+  .kaizen-total {
+    background: #E5F2EC; border: 1px solid #9CCDB4; border-radius: 6px;
+    padding: 10px 14px; margin: 12px 0; font-weight: bold; color: #1a5c3d;
+  }
+</style>
+</head>
+<body>
+  <h1>{{ manual.title }}</h1>
+  <div class="meta">
+    {% if manual.doc_number %}{{ L.meta_docnum }}: {{ manual.doc_number }}　{% endif %}
+    {{ L.meta_version }}: {{ manual.version }}　{{ L.meta_created }}: {{ date }}
+  </div>
+
+  {% if qr_data_uri %}
+  <div class="qr-box">
+    <img src="{{ qr_data_uri }}" alt="QR code">
+    <div>
+      <div class="qr-caption">{{ L.qr_caption }}</div>
+      {% if manual_url %}<div class="qr-url"><a href="{{ manual_url }}">{{ manual_url }}</a></div>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="ai-disclaimer">
+    <div class="title">{{ L.disclaimer_title }}</div>
+    {{ L.disclaimer_body.format(model=model_id) }}
+  </div>
+
+  {% for section in sections %}
+  <section>
+    <h2{% if section.kind == 'safety' %} class="safety"{% endif %}>
+      {% if section.kind == 'safety' %}🦺 {% endif %}{{ section.title }}
+    </h2>
+    {% if section.body_md %}<div class="section-body">{{ section.body_md|md|safe }}</div>{% endif %}
+
+    {% for step in section.steps %}
+    <div class="step">
+      <h3{% if step.is_critical %} class="critical"{% endif %}>
+        {% if step.is_critical %}{{ L.critical_prefix }} {% endif %}{{ step.step_no }}. {{ step.title }}
+      </h3>
+      {% if step.frame_url %}<img class="step-image" src="{{ step.frame_url }}" alt="step {{ step.step_no }}">{% endif %}
+      <div class="step-desc">{{ step.description_md|md|safe }}</div>
+      {% if step.op_box_md %}<div class="op-box"><strong>{{ L.op_label }}</strong> {{ step.op_box_md|md|safe }}</div>{% endif %}
+      {% if step.safety_warning %}<div class="safety-box"><strong>{{ L.danger_label }}</strong> {{ step.safety_warning }}</div>{% endif %}
+      {% if step.timestamp_sec is not none and step.youtube_url %}
+        <p class="video-link">🎬 <a href="{{ step.youtube_url }}">{{ L.video_text }} ({{ '%.1f' % step.timestamp_sec }}s)</a></p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+
+  {% if analysis and analysis.steps %}
+  <section>
+    <h2>{{ L.analysis_title }}</h2>
+    <p class="analysis-note">{{ L.analysis_note.format(rate=analysis.hourly_rate_jpy) }}</p>
+    <table class="analysis">
+      <tr><th>{{ L.th_step }}</th><th>{{ L.th_time }}</th><th>{{ L.th_share }}</th><th>{{ L.th_cost }}</th></tr>
+      {% for s in analysis.steps %}
+      <tr{% if s.is_bottleneck %} class="bottleneck"{% endif %}>
+        <td>{{ s.step_no }}. {{ s.title }}{% if s.is_bottleneck %}　{{ L.longest_tag }}{% endif %}{% if s.is_critical %}　{{ L.critical_tag }}{% endif %}</td>
+        <td class="num">{% if s.duration_sec is not none %}{{ '%.1f' % s.duration_sec }}{{ L.unit_sec }}{% else %}—{% endif %}</td>
+        <td class="num">{% if s.share_pct is not none %}{{ '%.0f' % s.share_pct }}%{% else %}—{% endif %}</td>
+        <td class="num">{% if s.cost_jpy is not none %}{{ L.approx }}{{ s.cost_jpy }}{{ L.unit_yen }}{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+      {% if analysis.total_cycle_sec is not none %}
+      <tr class="total">
+        <td>{{ L.total_row }}</td>
+        <td class="num">{{ '%.1f' % analysis.total_cycle_sec }}{{ L.unit_sec }}</td>
+        <td class="num">100%</td>
+        <td class="num">{% if analysis.total_cost_jpy is not none %}{{ L.approx }}{{ analysis.total_cost_jpy }}{{ L.unit_yen }}{% else %}—{% endif %}</td>
+      </tr>
+      {% endif %}
+    </table>
+  </section>
+
+  {% if analysis.suggestions %}
+  {% set speed_sgs = analysis.suggestions | selectattr('kind', 'ne', 'quality') | list %}
+  {% set quality_sgs = analysis.suggestions | selectattr('kind', 'eq', 'quality') | list %}
+  <section>
+    <h2>{{ L.improve_title }}</h2>
+    {% if speed_sgs %}
+    <h3>{{ L.speed_title }}</h3>
+    {% for sg in speed_sgs %}
+    <div class="kaizen">
+      <div class="kaizen-head">{{ L.suggestion }}{{ loop.index }}: {{ sg.title }}　<span class="save">{{ L.save_arrow }}{{ '%.0f' % sg.expected_savings_sec }}{{ L.unit_sec }}</span></div>
+      <div class="kaizen-meta">{{ L.target_step }}: {{ sg.target_step_no or L.whole }}｜{{ L.category }}: {{ sg.category_ja }}｜{{ L.difficulty }}: {{ sg.difficulty_ja }}</div>
+      <p>{{ sg.proposal }}</p>
+      {% if sg.rationale %}<p class="rationale">{{ L.reason }}: {{ sg.rationale }}</p>{% endif %}
+      {% if sg.caution %}<p class="caution">⚠ {{ sg.caution }}</p>{% endif %}
+    </div>
+    {% endfor %}
+    {% if analysis.expected_cycle_after_sec is not none and analysis.expected_savings_sec_total %}
+    <div class="kaizen-total">
+      {{ L.total_apply }}: {{ '%.1f' % analysis.total_cycle_sec }}{{ L.unit_sec }} → {{ L.approx }}{{ '%.1f' % analysis.expected_cycle_after_sec }}{{ L.unit_sec }}{{ L.per_unit }}
+      （{{ L.save_arrow }}{{ '%.0f' % analysis.expected_savings_sec_total }}{{ L.unit_sec }}{% if analysis.expected_savings_cost_jpy is not none %}・{{ L.approx }}{{ analysis.expected_savings_cost_jpy }}{{ L.unit_yen }}{{ L.reduction_suffix }}{% endif %}）
+    </div>
+    {% endif %}
+    {% endif %}
+    {% if quality_sgs %}
+    <h3>{{ L.quality_title }}</h3>
+    {% for sg in quality_sgs %}
+    <div class="kaizen quality">
+      <div class="kaizen-head">{{ L.suggestion }}{{ loop.index }}: {{ sg.title }}</div>
+      <div class="kaizen-meta">{{ L.target_step }}: {{ sg.target_step_no or L.whole }}｜{{ L.category }}: {{ sg.category_ja }}｜{{ L.difficulty }}: {{ sg.difficulty_ja }}</div>
+      <p>{{ sg.proposal }}</p>
+      {% if sg.expected_effect %}<p class="effect">{{ L.effect }}: {{ sg.expected_effect }}</p>{% endif %}
+      {% if sg.rationale %}<p class="rationale">{{ L.reason }}: {{ sg.rationale }}</p>{% endif %}
+      {% if sg.caution %}<p class="caution">⚠ {{ sg.caution }}</p>{% endif %}
+    </div>
+    {% endfor %}
+    {% endif %}
+    <p class="analysis-note">{{ L.analysis_disclaimer }}</p>
+  </section>
+  {% endif %}
+  {% endif %}
+
+  {% if glossary %}
+  <section>
+    <h2>{{ L.glossary_title }}</h2>
+    <ul class="glossary">
+      {% for term in glossary %}<li><strong>{{ term.term }}</strong>: {{ term.definition }}</li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</body>
+</html>

@@ -1,0 +1,65 @@
+# PPE（保護具）カタログ — 物流現場
+# loader.load_ppe() で読み込む。fieldwork の「使用する工具・保護具」セクションの既定候補。
+# when_required: その保護具が必須/推奨となる条件。
+
+version: 1
+ppe:
+  - id: safety_shoes
+    name: 安全靴（先芯入り）
+    category: 足部保護
+    when_required: 倉庫内・荷役エリアの全作業で常時着用。重量物・パレット・フォークリフト稼働区域では必須。
+    notes: つま先先芯（JIS T8101）付き。冷凍庫内は防寒・耐滑タイプを選定。
+
+  - id: helmet
+    name: ヘルメット（保護帽）
+    category: 頭部保護
+    when_required: 高所作業・ラック上段作業・荷の吊り上げ下・フォークリフトのフォーク下を通る可能性がある区域。
+    notes: あごひも確実に締結。墜落時保護用と飛来落下物用の用途を区別。
+
+  - id: gloves
+    name: 保護手袋
+    category: 手部保護
+    when_required: 開梱・刃物使用・段ボール取扱・重量物把持・低温物取扱の各作業。
+    notes: 用途別に使い分け（耐切創/防寒/グリップ/化学防護）。回転体・コンベア付近では巻き込み防止のため使用可否を確認。
+
+  - id: hi_vis_vest
+    name: 反射ベスト（高視認性安全服）
+    category: 視認性
+    when_required: フォークリフト・トラックが稼働する屋外/プラットホーム/構内通路。夜間・早朝の出荷積込。
+    notes: 蛍光生地＋再帰反射材（JIS T8127 相当）。運転手から作業者を視認させる。
+
+  - id: safety_glasses
+    name: 保護メガネ（ゴーグル）
+    category: 眼部保護
+    when_required: バンドル結束・ストレッチフィルム作業・粉塵環境・危険物の開封/小分け・薬液取扱。
+    notes: 危険物作業では薬液飛散に対応する密閉型ゴーグルを選定。
+
+  - id: back_support
+    name: 腰部保護ベルト
+    category: 腰部保護
+    when_required: 重量物（概ね20kg超）の反復的な持上げ・中腰作業が多い検品/ピッキング/積込。
+    notes: 補助具であり過信しない。重量物は複数人・補助機材を優先。
+
+  - id: cut_resistant_gloves
+    name: 耐切創手袋
+    category: 手部保護
+    when_required: カッター・PPバンド切断・鋭利な梱包材を扱う梱包/開梱作業。
+    notes: 切創レベル（EN388）を作業に応じて選定。
+
+  - id: cold_protection
+    name: 防寒着・防寒手袋
+    category: 防寒
+    when_required: 冷蔵（0〜10℃）・冷凍（-25℃前後）の三温度帯のうち低温帯での作業。
+    notes: 長時間滞在を避け、休憩を挟む。凍結床面では耐滑安全靴を併用。
+
+  - id: dust_mask
+    name: 防塵マスク
+    category: 呼吸保護
+    when_required: 粉体・粉塵が舞う荷の取扱、危険物の小分け、長期保管品の開梱。
+    notes: 危険物のSDSで指定がある場合は防毒マスク等の上位保護具に切替。
+
+  - id: ear_protection
+    name: 耳栓・イヤーマフ
+    category: 聴覚保護
+    when_required: 自動倉庫・コンベア・コンプレッサ等の高騒音区域。
+    notes: 周囲の警報音・フォークリフト接近音が聞こえる範囲で使用。

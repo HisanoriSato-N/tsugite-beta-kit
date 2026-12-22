@@ -1,0 +1,49 @@
+key: picking
+name: ピッキング
+manual_type: fieldwork
+description: 出荷指示に従い、保管ロケーションから対象SKUを指定数だけ取り出す作業。
+
+detection:
+  keywords:
+    - { word: ピッキング, weight: 3 }
+    - { word: ピッキングリスト, weight: 3 }
+    - { word: 摘み取り, weight: 2 }
+    - { word: 種まき, weight: 2 }
+    - { word: ロケーション, weight: 2 }
+    - { word: 出荷指示, weight: 2 }
+    - { word: ピース, weight: 1 }
+    - { word: 取り出し, weight: 1 }
+    - { word: カゴ車, weight: 1 }
+    - { word: 集品, weight: 2 }
+
+sections:
+  - { kind: safety,          title: 安全上の注意 }
+  - { kind: overview,        title: 作業概要 }
+  - { kind: tools,           title: 使用する工具・保護具 }
+  - { kind: environment,     title: 作業環境 }
+  - { kind: keypoints,       title: 重要ポイント（3つの急所） }
+  - { kind: steps,           title: 詳細手順 }
+  - { kind: ng,              title: NG集 }
+  - { kind: quality,         title: 品質確認 }
+  - { kind: troubleshooting, title: トラブルシューティング }
+  - { kind: glossary,        title: 用語集 }
+
+default_ppe: [safety_shoes, gloves, hi_vis_vest]
+default_hazards: [forklift_path, fall_from_height, slip_trip, falling_object]
+
+default_safety_notes:
+  - 通路ではフォークリフトの接近に注意し、交差部で一旦停止・指差呼称する。
+  - 高所ラックは昇降設備を使い、棚に登らない。上段品の落下に注意する。
+  - 重量物・かさ高品はカゴ車・台車を使い、無理な姿勢で取り出さない。
+
+typical_steps:
+  - { title: "❶ ハンディの『ピッキングリスト』で先頭の指示を確認します", op: "操作: ❶リストを開く → ❷ロケーションを確認", critical: false }
+  - { title: "❷ ロケーション『A-12-3』へ移動し棚のロケーション表示を照合します", op: "操作: ❶番地表示をスキャン → ❷一致を確認", critical: true }
+  - { title: "❸ 指定『SKU』を指定数だけ取り出します", op: "操作: ❶現品をスキャン → ❷数量分を取る → ❸数量確定", critical: true }
+  - { title: "❹ 取り出した品を『カゴ車』に積みます", op: "操作: ❶重い物を下に積む → ❷荷崩れを防ぐ", critical: false }
+  - { title: "❺ 次の指示へ進み、リスト完了まで繰り返します", op: "操作: ❶次行を表示 → ❷完了を確認", critical: false }
+
+quality_checks:
+  - 指示SKUと取り出した現品が一致していること（誤ピックゼロ）。
+  - 取り出し数量が指示数と一致していること。
+  - 全指示行が消し込まれ、未処理が残っていないこと。

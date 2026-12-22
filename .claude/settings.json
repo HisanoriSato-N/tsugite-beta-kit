@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bash scripts/check.sh)",
+      "Bash(bash scripts/check.sh --after)",
+      "Bash(bash scripts/setup_env.sh --no-input)",
+      "Bash(docker compose ps:*)",
+      "Bash(docker compose logs:*)",
+      "Bash(docker info:*)",
+      "Bash(docker version:*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Bash(cat .env:*)",
+      "Bash(less .env:*)",
+      "Bash(more .env:*)",
+      "Bash(head .env:*)",
+      "Bash(tail .env:*)"
+    ]
+  }
+}

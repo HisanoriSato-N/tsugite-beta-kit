@@ -1,0 +1,88 @@
+# 危険カタログ — 物流現場
+# loader.load_hazards() で読み込む。fieldwork の「安全上の注意」と
+# annotation kind=danger（危険オーバーレイ）の指針に用いる。
+# danger_overlay: 注釈で危険を可視化する際の描画/指示ガイダンス。
+
+version: 1
+hazards:
+  - id: forklift_path
+    name: フォークリフト動線
+    typical_scenes: [出庫積込, 入庫検品, 棚卸, ピッキング]
+    risk: 接触・轢過。死角からの飛び出し、後進時の巻き込み。
+    controls:
+      - 歩行者通路とフォークリフト動線を分離し、交差部では一旦停止する。
+      - 運転手とアイコンタクト・指差呼称を行う。
+      - 反射ベストを着用し被視認性を確保する。
+    danger_overlay: フォークリフトの進行方向と走行レーンを赤系オーバーレイで示し、横断危険部に danger マーカーを置く。
+
+  - id: caught_in
+    name: 挟まれ・巻き込まれ
+    typical_scenes: [出庫積込, 梱包包装, フォークリフト]
+    risk: ドックレベラー・シャッター・パレット間・コンベア・フォーク爪への挟まれ。
+    controls:
+      - 可動部・隙間に手足を入れない。停止確認後に介入する。
+      - 荷とラック/壁の間に体を入れない。
+    danger_overlay: 挟まれ点（爪と床、荷と荷の間、シャッター下）に danger マーカーを重ね、可動方向を矢印で示す。
+
+  - id: fall_from_height
+    name: 墜落・転落
+    typical_scenes: [棚卸, ピッキング, 出庫積込]
+    risk: 高所ラック・トラック荷台・脚立からの墜落。プラットホーム端部からの転落。
+    controls:
+      - 高所作業は昇降設備・安全帯を使用し、脚立の天板に乗らない。
+      - 荷台端・ホーム端では後退歩行を避ける。
+    danger_overlay: 端部・開口部・高所縁を danger マーカーで明示し、立入危険ゾーンを示す。
+
+  - id: heavy_load
+    name: 重量物取扱
+    typical_scenes: [入庫検品, ピッキング, 梱包包装, 出庫積込]
+    risk: 腰痛・筋骨格系障害、落下による打撲・骨折。
+    controls:
+      - 概ね20kg超は複数人または補助機材（台車・リフター）を使う。
+      - 膝を使って持上げ、急なひねり動作を避ける。
+    danger_overlay: 重量物本体に danger マーカーと推定重量ラベルを付し、補助具使用を促す。
+
+  - id: slip_trip
+    name: 転倒（つまずき・滑り）
+    typical_scenes: [入庫検品, ピッキング, 梱包包装, 棚卸]
+    risk: 段差・水濡れ・凍結床・通路の障害物による転倒。
+    controls:
+      - 通路に荷・PPバンド・梱包材を放置しない。整理整頓（5S）。
+      - 濡れ・凍結部は耐滑安全靴と注意喚起表示で対応。
+    danger_overlay: 段差・濡れ・障害物の足元位置に danger マーカーを置く。
+
+  - id: falling_object
+    name: 落下物
+    typical_scenes: [棚卸, ピッキング, 出庫積込]
+    risk: ラック上段・段積み荷の落下による頭部/足部の負傷。
+    controls:
+      - 吊り荷・上段荷の真下に立ち入らない。
+      - 段積みは安定高さを守り、荷崩れ防止にストレッチ巻き/結束を行う。
+    danger_overlay: 上段荷・吊り荷の落下軌跡と立入禁止の真下エリアを danger マーカーで示す。
+
+  - id: cut_laceration
+    name: 切創
+    typical_scenes: [梱包包装, 入庫検品]
+    risk: カッター・PPバンド・鋭利な梱包材・破損品による切り傷。
+    controls:
+      - カッターは刃を最小限に出し、引く方向に手を置かない。
+      - PPバンド切断時は跳ね返りに注意し保護メガネを着用。
+    danger_overlay: 刃先・切断点・破損エッジに danger マーカーを置く。
+
+  - id: hazmat_exposure
+    name: 危険物曝露
+    typical_scenes: [危険物]
+    risk: 引火・有害蒸気・薬液飛散・化学やけど。
+    controls:
+      - SDSを確認し、指定の保護具（防毒マスク/ゴーグル/耐薬手袋）を着用。
+      - 火気厳禁・換気・漏えい時の中和/吸着手順を順守し、危険物表示を確認。
+    danger_overlay: 危険物容器・表示（国連番号/GHSラベル）と火気厳禁範囲を danger マーカーで明示。
+
+  - id: cold_environment
+    name: 低温環境
+    typical_scenes: [入庫検品, ピッキング, 棚卸]
+    risk: 冷凍庫内の凍傷・低体温、結露/凍結による滑り。
+    controls:
+      - 防寒具着用、滞在時間管理と定期休憩。
+      - 庫内閉じ込め防止（内側解錠・在席管理）。
+    danger_overlay: 冷凍庫扉・凍結床に danger マーカーを置き、閉じ込め注意を示す。

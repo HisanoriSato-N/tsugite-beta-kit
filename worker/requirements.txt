@@ -1,0 +1,29 @@
+# LogiManual worker dependencies (Python 3.11)
+faster-whisper==1.0.3
+# paddleocr は外した（β配布キット）。本体の paddlepaddle が無く、元から Tesseract に
+# 自動で切り替わって動いていたため。OCR_ENGINE=tesseract で同じ動きになる。
+pytesseract==0.3.13
+pillow==10.4.0
+anthropic==0.40.0
+weasyprint==62.3
+# WeasyPrint 62.3's PDF backend (pydyf) MUST be pinned: pip otherwise resolves
+# the latest pydyf (>=0.11) whose Stream API dropped the method WeasyPrint 62.3
+# calls, crashing PDF render with "'super' object has no attribute 'transform'".
+# pydyf 0.10.0 is the last release compatible with weasyprint 62.3.
+pydyf==0.10.0
+# Lock the font shaper too so the CJK fallback chain stays reproducible.
+fonttools==4.53.1
+jinja2==3.1.4
+# body_md/description_md 等のMarkdownをPDF/HTMLエクスポートでHTML化するため。
+markdown==3.7
+sqlalchemy==2.0.36
+psycopg2-binary==2.9.10
+redis==5.2.0
+rq==2.0.0
+boto3==1.35.71
+numpy==1.26.4
+opencv-python-headless==4.10.0.84
+# Required by the shared domain pack (domain/loader.py) for YAML templates.
+pyyaml==6.0.2
+# QR code for the hosted web manual (embedded as a data URI in PDF/HTML).
+qrcode[pil]==7.4.2

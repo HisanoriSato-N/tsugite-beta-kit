@@ -1,0 +1,50 @@
+key: receiving_inspection
+name: 入庫検品
+manual_type: fieldwork
+description: 入荷した荷の品目・数量・品質・期限を照合し、在庫として受け入れる作業。
+
+detection:
+  # 重み付きキーワード。loader が書き起こし/OCR と突合し合計スコアを算出。
+  keywords:
+    - { word: 入荷, weight: 3 }
+    - { word: 入庫, weight: 3 }
+    - { word: 検品, weight: 3 }
+    - { word: 受入, weight: 2 }
+    - { word: ASN, weight: 2 }
+    - { word: 納品書, weight: 2 }
+    - { word: 総量検品, weight: 2 }
+    - { word: 数量照合, weight: 2 }
+    - { word: 入荷予定, weight: 2 }
+    - { word: 検品台, weight: 1 }
+
+sections:
+  - { kind: safety,          title: 安全上の注意 }
+  - { kind: overview,        title: 作業概要 }
+  - { kind: tools,           title: 使用する工具・保護具 }
+  - { kind: environment,     title: 作業環境 }
+  - { kind: keypoints,       title: 重要ポイント（3つの急所） }
+  - { kind: steps,           title: 詳細手順 }
+  - { kind: ng,              title: NG集 }
+  - { kind: quality,         title: 品質確認 }
+  - { kind: troubleshooting, title: トラブルシューティング }
+  - { kind: glossary,        title: 用語集 }
+
+default_ppe: [safety_shoes, gloves, hi_vis_vest, back_support]
+default_hazards: [forklift_path, heavy_load, slip_trip, cut_laceration]
+
+default_safety_notes:
+  - 入荷トラックの発着エリアではフォークリフト・車両動線に注意し、反射ベストを着用する。
+  - 重量物・大型物は複数人または台車で運び、無理な持上げをしない。
+  - 開梱時のカッター使用は刃を最小限に出し、引く方向に手を置かない。
+
+typical_steps:
+  - { title: "❶ 検品台の『入荷予定リスト（ASN）』を確認します", op: "操作: ❶予定リストを開く → ❷便名/伝票番号を照合", critical: false }
+  - { title: "❷ トラック荷台の『パレット』の総数を数え総量検品します", op: "操作: ❶パレット数を数える → ❷予定数と照合", critical: true }
+  - { title: "❸ 検品台の上で『現品』のSKU・数量・期限を照合します", op: "操作: ❶バーコードをスキャン → ❷数量入力 → ❸期限を確認", critical: true }
+  - { title: "❹ 破損・汚損の有無を目視確認します", op: "操作: ❶外装を確認 → ❷異常は隔離", critical: false }
+  - { title: "❺ ハンディで入庫実績を登録し格納ロケーションを指示します", op: "操作: ❶入庫登録 → ❷ロケーションを確定", critical: false }
+
+quality_checks:
+  - 予定数量と実数量が一致していること（在庫差異ゼロ）。
+  - SKU・ロット・期限がシステム登録と一致していること。
+  - 破損品・期限切れ品が混入していないこと。

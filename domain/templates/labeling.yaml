@@ -1,0 +1,46 @@
+key: labeling
+name: ラベル・伝票
+manual_type: screen
+description: ラベル/送り状/伝票の発行・印刷・貼付を行う作業。ハンディ端末や発行端末の画面操作を含む。
+
+detection:
+  keywords:
+    - { word: ラベル, weight: 3 }
+    - { word: 伝票, weight: 3 }
+    - { word: 送り状, weight: 2 }
+    - { word: ラベル発行, weight: 3 }
+    - { word: 印刷, weight: 2 }
+    - { word: プリンタ, weight: 2 }
+    - { word: バーコード, weight: 2 }
+    - { word: 値札, weight: 2 }
+    - { word: 検針, weight: 1 }
+    - { word: 流通加工, weight: 2 }
+
+# 既定は screen（発行端末/HTの画面操作が主）。物理貼付が主体なら fieldwork 側に倒れることもある。
+sections:
+  - { kind: overview,        title: 概要 }
+  - { kind: environment,     title: 前提条件 }
+  - { kind: keypoints,       title: 重要ポイント }
+  - { kind: steps,           title: 詳細手順 }
+  - { kind: quality,         title: 確認方法 }
+  - { kind: troubleshooting, title: トラブルシューティング }
+  - { kind: glossary,        title: 用語集 }
+
+default_ppe: [safety_shoes]
+default_hazards: [cut_laceration]
+
+default_safety_notes:
+  - ラベル台紙のカットや結束時のカッター/刃物使用に注意する（物理貼付を伴う場合）。
+  - プリンタのカッター部・ローラー部への巻き込みに注意する。
+
+typical_steps:
+  - { title: "❶ 発行端末の『ラベル発行』メニューを開きます", op: "操作: ❶『ラベル発行』をクリック", critical: false }
+  - { title: "❷ 対象の『出荷番号／SKU』を入力またはスキャンします", op: "操作: ❶番号を入力 → ❷スキャンで照合", critical: true }
+  - { title: "❸ 発行枚数とプリンタを選び『印刷』を実行します", op: "操作: ❶枚数を入力 → ❷プリンタ選択 → ❸『印刷』を押下", critical: true }
+  - { title: "❹ 印字内容（宛先・SKU・バーコード）を確認します", op: "操作: ❶印字を確認 → ❷バーコードを試験スキャン", critical: true }
+  - { title: "❺ 規定位置に『ラベル』を貼付します", op: "操作: ❶貼付位置を確認 → ❷気泡なく貼付", critical: false }
+
+quality_checks:
+  - 印字内容（宛先・SKU・数量・バーコード）が指示と一致していること。
+  - バーコード/二次元コードが正しく読み取れること。
+  - ラベルが規定位置に正しく貼付されていること。

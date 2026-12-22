@@ -1,0 +1,121 @@
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --heading: #2c3e50;
+  --safety: #d9534f;
+  --marker: #ff0000;
+  --link: #0066cc;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-800 font-sans antialiased;
+    font-feature-settings: "palt";
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply text-heading font-bold;
+  }
+
+  a {
+    @apply text-link;
+  }
+}
+
+@layer components {
+  /* 操作ボックス */
+  .op-box {
+    @apply rounded-r-md border-l-4 border-opbox-bar bg-opbox-bg px-4 py-3 text-sm leading-relaxed;
+  }
+
+  /* 危険・安全ボックス */
+  .danger-box {
+    @apply rounded-r-md border-l-4 border-dangerbox-bar bg-dangerbox-bg px-4 py-3 text-sm leading-relaxed text-safety;
+  }
+
+  /* AI 免責ボックス（破線枠） */
+  .disclaimer-box {
+    background-color: #fffbea;
+    border: 1px dashed #ffddaa;
+    @apply rounded-md px-4 py-3 text-sm leading-relaxed text-amber-900;
+  }
+
+  /* 急所マーカー */
+  .critical-badge {
+    @apply inline-flex items-center rounded bg-safety px-2 py-0.5 text-xs font-bold text-white;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center rounded-md bg-opbox-bar px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-heading shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .card {
+    @apply rounded-lg border border-slate-200 bg-white shadow-sm;
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * 印刷パリティ（Ctrl+P で PDF 相当のクリーンな出力）。
+ * 動画・操作ボタン・QR コピー・ナビ等を隠し、図解＋本文＋操作＋安全＋用語集を残す。
+ * ------------------------------------------------------------------------ */
+.print-only {
+  display: none;
+}
+
+@media print {
+  /* 画面専用の要素は非表示 */
+  .no-print {
+    display: none !important;
+  }
+
+  /* 印刷時のみ表示する要素 */
+  .print-only {
+    display: block !important;
+  }
+
+  /* 黒文字・白背景で読みやすく */
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  /* 二カラムは 1 カラムへ。sticky を解除し動画列の余白を詰める。 */
+  .lg\:grid {
+    display: block !important;
+  }
+
+  /* 手順カードがページをまたいで割れないように */
+  .step-card,
+  article,
+  table,
+  tr,
+  figure {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* 装飾の影を消してインク節約 */
+  .card {
+    box-shadow: none !important;
+  }
+
+  a {
+    color: #000 !important;
+    text-decoration: none !important;
+  }
+}
