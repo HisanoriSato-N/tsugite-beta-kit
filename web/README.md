@@ -1,6 +1,6 @@
-# LogiManual — Web フロントエンド
+# TSUGITE（ツギテ）— Web フロントエンド
 
-物流現場向け 図解作業マニュアル自動生成サービス「LogiManual」の Web frontend。
+現場のための動画マニュアルプラットフォーム「TSUGITE（ツギテ）」（旧名 LogiManual）の Web frontend。
 作業動画（最大数GB）をブラウザからアップロードし、注釈付きスクリーンショット入りの
 図解作業マニュアル（Web / PDF / Markdown）を自動生成・閲覧・編集します。
 

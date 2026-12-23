@@ -1,4 +1,4 @@
-# 利用条件（案）— LogiManual β版
+# 利用条件（案）— TSUGITE β版
 
 > **これは案です。** どちらの形にするかは配布元が決めます。決まったら、選んだ本文を `LICENSE` というファイルに入れ、このファイルは消します。
 > `{{LICENSOR}}`（権利者の名前）・`{{CONTACT}}`（問い合わせ先）・`{{DATE}}` は配布元が入れます。
@@ -10,7 +10,7 @@
 > おすすめ：特典として配り、使った感想を集め、正式版の形を決めたい場合。
 
 ```
-LogiManual β版 利用許諾
+TSUGITE β版 利用許諾
 
 Copyright (c) {{DATE}} {{LICENSOR}}. All rights reserved.
 
@@ -41,7 +41,7 @@ Copyright (c) {{DATE}} {{LICENSOR}}. All rights reserved.
 > おすすめ：広く使ってもらい、改良や事例を集めたい場合。改変・再配布・商用利用を誰でもできるようになります（あとから取り消せません）。
 
 - `LICENSE` に Apache License 2.0 の原文（https://www.apache.org/licenses/LICENSE-2.0.txt ）をそのまま入れる
-- `NOTICE` に `LogiManual β  Copyright {{DATE}} {{LICENSOR}}` と書く
+- `NOTICE` に `TSUGITE β  Copyright {{DATE}} {{LICENSOR}}` と書く
 - 無保証であることはライセンス本文に含まれる（第7条・第8条）。β版の注意書き（START_HERE.md）は残す
 - MIT ライセンスでもよいが、Apache 2.0 は特許の取り決めがあり、会社として配るときに分かりやすい
 

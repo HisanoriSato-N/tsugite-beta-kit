@@ -174,7 +174,21 @@ export interface Manual {
   created_at: string;
   sections: Section[];
   glossary: GlossaryTerm[];
+  // ---- プラットフォーム化（古い API では無い → 既定値で扱う）----
+  status?: ManualStatus;
+  status_label?: string;
+  revision?: number;
+  reviewed_revision?: number | null;
+  folder_site?: string | null;
+  folder_process?: string | null;
+  tags?: string[] | null;
+  worker_name?: string | null;
+  updated_at?: string | null;
+  has_tenant?: boolean;
+  can_edit?: boolean;
 }
+
+export type ManualStatus = "draft" | "reviewed" | "published";
 
 // --------------------------------------------------------------------------
 // Captions（字幕）— GET /api/manuals/{id}/captions
@@ -294,6 +308,111 @@ export interface ManualTranslation {
   title: string;
   sections: TranslatedSection[];
   glossary: { term: string; definition: string }[];
+  /** 翻訳したときの日本語の版と今の版。stale=true なら「日本語が変わったので翻訳し直し」。 */
+  source_revision?: number;
+  current_revision?: number;
+  stale?: boolean;
+}
+
+// --------------------------------------------------------------------------
+// 一覧・横断検索・フォルダ/タグ・ログイン・対話で直す
+// --------------------------------------------------------------------------
+export interface SearchHit {
+  kind?: string | null;
+  text: string;
+  step_id?: string | null;
+  step_no?: string | null;
+  t?: number | null;
+}
+
+export interface ManualSummary {
+  id: string;
+  title: string;
+  status: ManualStatus;
+  status_label: string;
+  revision: number;
+  version: string;
+  folder_site?: string | null;
+  folder_process?: string | null;
+  tags: string[];
+  worker_name?: string | null;
+  step_count: number;
+  critical_count: number;
+  created_at: string;
+  updated_at?: string | null;
+  thumbnail_url?: string | null;
+  hits: SearchHit[];
+}
+
+export interface ManualList {
+  items: ManualSummary[];
+  total: number;
+  query?: string | null;
+  normalized_query?: string | null;
+  /** 予備モード（API が古く /api/manuals が無い。画面側で一覧・検索した）。 */
+  fallback?: boolean;
+}
+
+export interface FolderNode {
+  site: string;
+  count: number;
+  processes: { name: string; count: number }[];
+}
+
+export interface Facets {
+  folders: FolderNode[];
+  tags: { name: string; count: number }[];
+  workers: { name: string; count: number }[];
+  statuses: { status: ManualStatus; label: string; count: number }[];
+}
+
+export interface ManualMetaPatch {
+  title?: string;
+  folder_site?: string | null;
+  folder_process?: string | null;
+  tags?: string[];
+  worker_name?: string | null;
+}
+
+export interface Me {
+  user_id: string;
+  display_name: string;
+  email: string;
+  role: "admin" | "editor" | "reviewer" | "viewer";
+  role_label: string;
+  tenant_id: string;
+  tenant_name: string;
+}
+
+export interface Revision {
+  revision: number;
+  note?: string | null;
+  author_name?: string | null;
+  created_at: string;
+}
+
+export interface FieldDiff {
+  field: string;
+  label: string;
+  before: unknown;
+  after: unknown;
+}
+
+export interface EditProposal {
+  id: string;
+  manual_id: string;
+  target_kind: string;
+  target_id?: string | null;
+  target_label?: string | null;
+  instruction: string;
+  explanation?: string | null;
+  diffs: FieldDiff[];
+  base_revision: number;
+  status: "proposed" | "applied" | "rejected";
+  applied_revision?: number | null;
+  source: "ai" | "manual";
+  stale: boolean;
+  created_at: string;
 }
 
 /** ステップ編集の PATCH ペイロード（全フィールド任意）。 */
@@ -302,6 +421,10 @@ export interface StepPatch {
   description_md?: string | null;
   is_critical?: boolean;
   order_idx?: number;
+  /** セクションをまたぐ並べ替えの移り先。 */
+  section_id?: string;
+  safety_warning?: string | null;
+  op_box_md?: string | null;
 }
 
 // --------------------------------------------------------------------------

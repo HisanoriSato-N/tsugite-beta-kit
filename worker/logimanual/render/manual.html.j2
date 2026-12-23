@@ -93,9 +93,13 @@
     background: #E5F2EC; border: 1px solid #9CCDB4; border-radius: 6px;
     padding: 10px 14px; margin: 12px 0; font-weight: bold; color: #1a5c3d;
   }
+  .generator { margin-top: 24px; font-size: 9pt; color: #475569; text-align: right; }
+  .brand { display: flex; align-items: center; gap: 6px; font-size: 9pt; font-weight: bold; letter-spacing: .06em; color: #1b1f24; margin: 0 0 6px; }
+  .brand .mark, .generator .mark { width: 14px; height: 14px; vertical-align: -2px; }
 </style>
 </head>
 <body>
+  <p class="brand"><svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="45 14 172 172" aria-hidden="true"><path transform="matrix(1,0,0,-1,213.80622,100.765079)" d="M0 0C0-45.024-36.499-81.523-81.523-81.523-126.547-81.523-163.046-45.024-163.046 0-163.046 45.024-126.547 81.523-81.523 81.523-36.499 81.523 0 45.024 0 0" fill="#ed272d"/><path transform="matrix(1,0,0,-1,43.857896,172.9592)" d="M0 0V7.073L100.226 33.296C103.63 34.187 102.985 39.198 99.467 39.198H-5.238V46.271H182.448V39.198L74.993 12.987C71.547 12.146 72.156 7.073 75.704 7.073H176.725V0Z" fill="#ffffff"/></svg> TSUGITE</p>
   <h1>{{ manual.title }}</h1>
   <div class="meta">
     {% if manual.doc_number %}{{ L.meta_docnum }}: {{ manual.doc_number }}　{% endif %}
@@ -215,5 +219,6 @@
     </ul>
   </section>
   {% endif %}
+  <p class="generator"><svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="45 14 172 172" aria-hidden="true"><path transform="matrix(1,0,0,-1,213.80622,100.765079)" d="M0 0C0-45.024-36.499-81.523-81.523-81.523-126.547-81.523-163.046-45.024-163.046 0-163.046 45.024-126.547 81.523-81.523 81.523-36.499 81.523 0 45.024 0 0" fill="#ed272d"/><path transform="matrix(1,0,0,-1,43.857896,172.9592)" d="M0 0V7.073L100.226 33.296C103.63 34.187 102.985 39.198 99.467 39.198H-5.238V46.271H182.448V39.198L74.993 12.987C71.547 12.146 72.156 7.073 75.704 7.073H176.725V0Z" fill="#ffffff"/></svg> TSUGITE（ツギテ）で作成</p>
 </body>
 </html>

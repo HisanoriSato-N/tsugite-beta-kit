@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import StageStepper from "@/components/StageStepper";
 import JobErrorPanel from "@/components/JobErrorPanel";
-import { subscribeJob } from "@/lib/api";
+import { retryJob, subscribeJob } from "@/lib/api";
 import type { Job } from "@/lib/types";
 
 const STATUS_LABEL: Record<string, string> = {
@@ -26,6 +26,29 @@ export default function JobPage({ params }: { params: { id: string } }) {
   const [job, setJob] = useState<Job | null>(null);
   const [manualId, setManualId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+
+  // 完了・失敗を知らせる（別のタブを見ていても気づけるよう、題名と通知で）
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => undefined);
+    }
+  }, []);
+  useEffect(() => {
+    const st = job?.status;
+    if (st !== "done" && st !== "failed") return;
+    const msg = st === "done" ? "✅ マニュアルが完成しました" : "⚠ マニュアルの生成に失敗しました";
+    document.title = `${msg}｜TSUGITE`;
+    try {
+      if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+        new Notification(msg, { body: st === "done" ? "開いて中身を確かめてください。" : "やり直しボタンから再実行できます。" });
+      }
+    } catch {
+      /* 通知できない端末は題名だけ */
+    }
+  }, [job?.status]);
 
   useEffect(() => {
     const unsubscribe = subscribeJob(
@@ -116,6 +139,30 @@ export default function JobPage({ params }: { params: { id: string } }) {
       {status === "failed" && (
         <div className="mt-6">
           <JobErrorPanel jobId={jobId} error={job?.error} />
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={retrying}
+              onClick={async () => {
+                setRetrying(true);
+                setRetryError(null);
+                try {
+                  const r = await retryJob(jobId);
+                  router.push(`/jobs/${r.job_id}`);
+                } catch (e) {
+                  setRetryError(
+                    e instanceof Error ? e.message : "やり直しを始められませんでした",
+                  );
+                  setRetrying(false);
+                }
+              }}
+            >
+              {retrying ? "やり直しを始めています…" : "🔁 同じ動画でやり直す"}
+            </button>
+            <span className="text-xs text-slate-500">アップロードし直す必要はありません。</span>
+          </div>
+          {retryError && <p className="mt-2 text-xs font-bold text-safety">{retryError}</p>}
         </div>
       )}
 

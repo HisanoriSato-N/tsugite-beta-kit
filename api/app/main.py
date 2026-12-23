@@ -15,9 +15,12 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .config import settings
 from .routers import (
+    auth_routes,
+    chat_edit,
     forecast,
     jobs,
     learning,
+    library,
     manuals,
     ops,
     ops_analytics,
@@ -73,7 +76,12 @@ app.add_middleware(
 # Routers mounted under /api (each router carries its own sub-prefix).
 app.include_router(uploads.router, prefix="/api")
 app.include_router(jobs.router, prefix="/api")
+# 一覧・検索（/manuals, /manuals/facets）は /{manual_id} より先に登録する
+app.include_router(library.router, prefix="/api")
 app.include_router(manuals.router, prefix="/api")
+app.include_router(chat_edit.router, prefix="/api")
+app.include_router(auth_routes.router, prefix="/api")
+app.include_router(auth_routes.admin_router, prefix="/api")
 app.include_router(projects.router, prefix="/api")
 app.include_router(ops.router, prefix="/api")
 app.include_router(ops_demo.router, prefix="/api")

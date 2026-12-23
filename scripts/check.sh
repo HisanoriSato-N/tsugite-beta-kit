@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LogiManual β — 準備と起動の確認（何度実行しても安全。何も壊さない・鍵の中身は表示しない）
+# TSUGITE β — 準備と起動の確認（何度実行しても安全。何も壊さない・鍵の中身は表示しない）
 #   bash scripts/check.sh          … 起動前の確認（前提ソフト・.env・パソコンの性能）
 #   bash scripts/check.sh --after  … 起動後の確認（api・worker・画面が動いているか）
 set -u
@@ -9,7 +9,7 @@ ok(){ echo "  ✅ $1"; OK=$((OK+1)); }
 ng(){ echo "  ❌ $1"; echo "     → $2"; NG=$((NG+1)); }
 warn(){ echo "  ⚠️  $1"; }
 
-echo "== LogiManual β 確認 =="
+echo "== TSUGITE β 確認 =="
 if [ "${1:-}" != "--after" ]; then
   echo "[1] 前提のソフト"
   if command -v docker >/dev/null 2>&1; then ok "Docker が入っています"; else
@@ -38,7 +38,7 @@ if [ "${1:-}" != "--after" ]; then
   for p in 3000 8000; do
     who=$(lsof -nP -iTCP:$p -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $1}' | sort -u | tr '\n' ' ')
     if [ -z "$who" ]; then ok "ポート $p は使えます"
-    elif echo "$who" | grep -qi docker; then ok "ポート $p は Docker（LogiManual）が使っています"
+    elif echo "$who" | grep -qi docker; then ok "ポート $p は Docker（TSUGITE）が使っています"
     else warn "ポート $p をほかのソフト（$who）が使っています。.env の WEB_PORT / API_PORT で番号を変えられます"; fi
   done
 else

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LogiManual β — 設定ファイル（.env）を作り、Anthropic の API キーを入れる
+# TSUGITE β — 設定ファイル（.env）を作り、Anthropic の API キーを入れる
 #   bash scripts/setup_env.sh            … .env が無ければ作る。キーが空なら入力を求める（画面に表示しない）
 #   bash scripts/setup_env.sh --no-input … .env を作るだけ（キーはテキストエディタで貼る）
 # キーは画面にもログにも出しません。チャット（Claude）にキーを貼らないでください。

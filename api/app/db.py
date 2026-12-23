@@ -94,6 +94,8 @@ class Job(Base):
     progress_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     stage_detail: Mapped[str | None] = mapped_column(Text)
     error: Mapped[str | None] = mapped_column(Text)
+    # アップロード時に入れた題名・フォルダ・タグ・作業者・会社（manual 完成時に引き継ぐ）
+    meta_json: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -120,6 +122,23 @@ class Manual(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # ---- プラットフォーム化（db/migrations/016_platform.sql）----
+    # 会社（テナント）。NULL = 導入前からあるマニュアル（共有URLで誰でも開ける従来の扱い）
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(), ForeignKey("tenants.id", ondelete="SET NULL")
+    )
+    folder_site: Mapped[str | None] = mapped_column(Text)      # フォルダ1段目：現場（拠点・ライン）
+    folder_process: Mapped[str | None] = mapped_column(Text)   # フォルダ2段目：工程
+    tags: Mapped[list | None] = mapped_column(JSON)            # ["設備:シーラー", "言語:vi", ...]
+    worker_name: Mapped[str | None] = mapped_column(Text)      # 作業者（ベテラン名）
+    # draft（下書き）→ reviewed（確認済み）→ published（公開＝共有URLで誰でも開ける）
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="published")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    reviewed_revision: Mapped[int | None] = mapped_column(Integer)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    search_doc: Mapped[list | None] = mapped_column(JSON)      # 横断検索の索引（正規化済み）
+    search_rev: Mapped[int | None] = mapped_column(Integer)    # 索引を作ったときの revision
+    meta_adopted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     job: Mapped["Job"] = relationship(back_populates="manuals")
     sections: Mapped[list["ManualSection"]] = relationship(
@@ -218,6 +237,118 @@ class GlossaryTerm(Base):
     definition: Mapped[str] = mapped_column(Text, nullable=False)
 
     manual: Mapped["Manual"] = relationship(back_populates="glossary_terms")
+
+
+# =====================================================================
+# プラットフォーム化：会社・利用者・版・対話の直し・確認チェック
+# =====================================================================
+class Tenant(Base):
+    __tablename__ = "tenants"
+
+    id: Mapped[uuid.UUID] = _uuid_col(primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class AppUser(Base):
+    __tablename__ = "app_users"
+
+    id: Mapped[uuid.UUID] = _uuid_col(primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    email: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    display_name: Mapped[str] = mapped_column(Text, nullable=False)
+    # admin（管理者）/ editor（作る人）/ reviewer（確認する人）/ viewer（見る人）
+    role: Mapped[str] = mapped_column(Text, nullable=False, default="viewer")
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[uuid.UUID] = _uuid_col(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(), ForeignKey("app_users.id", ondelete="CASCADE"), nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class ManualRevision(Base):
+    """保存のたびに残す、直す前の中身（元に戻す・誰がいつ何を直したかの記録）。"""
+    __tablename__ = "manual_revisions"
+
+    id: Mapped[uuid.UUID] = _uuid_col(primary_key=True)
+    manual_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(), ForeignKey("manuals.id", ondelete="CASCADE"), nullable=False
+    )
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)   # この中身の版
+    snapshot_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)                   # 何を直したか
+    author_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(), ForeignKey("app_users.id", ondelete="SET NULL")
+    )
+    author_name: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class EditProposal(Base):
+    """対話で直す：AI（または人）が出した変更案。人が「反映」を押すまで本体は変えない。"""
+    __tablename__ = "edit_proposals"
+
+    id: Mapped[uuid.UUID] = _uuid_col(primary_key=True)
+    manual_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(), ForeignKey("manuals.id", ondelete="CASCADE"), nullable=False
+    )
+    target_kind: Mapped[str] = mapped_column(Text, nullable=False)   # step / section / glossary / manual
+    target_id: Mapped[uuid.UUID | None] = mapped_column(Uuid())
+    instruction: Mapped[str] = mapped_column(Text, nullable=False)
+    before_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    after_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    explanation: Mapped[str | None] = mapped_column(Text)
+    base_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    # proposed（提案中）/ applied（反映済み）/ rejected（見送り）
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="proposed")
+    applied_revision: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(Text, nullable=False, default="ai")  # ai / rule
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(), ForeignKey("app_users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class StepCheck(Base):
+    """作業者ごとの「確認済み」チェック（習熟度の集計に使う）。"""
+    __tablename__ = "step_checks"
+
+    id: Mapped[uuid.UUID] = _uuid_col(primary_key=True)
+    manual_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(), ForeignKey("manuals.id", ondelete="CASCADE"), nullable=False
+    )
+    step_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(), ForeignKey("manual_steps.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(), ForeignKey("app_users.id", ondelete="CASCADE"), nullable=False
+    )
+    checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (UniqueConstraint("user_id", "step_id"),)
 
 
 # =====================================================================

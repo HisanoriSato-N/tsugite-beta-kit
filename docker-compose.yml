@@ -1,4 +1,4 @@
-# LogiManual β — 手元のパソコンだけで動かす構成（クラウド不要）
+# TSUGITE β — 手元のパソコンだけで動かす構成（クラウド不要）
 # 起動: docker compose up -d --build   停止: docker compose down
 #
 # β配布キットでの変更点（元の構成から）:

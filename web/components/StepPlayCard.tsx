@@ -102,7 +102,7 @@ export default function StepPlayCard({
         </div>
         {/* 確認済みトグル（印刷時は非表示。タップ領域 44px 以上） */}
         {onToggleDone && (
-          <label className="no-print ml-auto flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 text-sm font-bold text-slate-600">
+          <label className="no-print ml-auto flex min-h-[56px] shrink-0 cursor-pointer items-center gap-1.5 text-sm font-bold text-slate-600">
             <input
               type="checkbox"
               checked={done}

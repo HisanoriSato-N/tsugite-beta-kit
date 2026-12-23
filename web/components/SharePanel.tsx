@@ -56,7 +56,7 @@ export default function SharePanel({ manualId }: SharePanelProps) {
             onError={() => setQrFailed(true)}
           />
         )}
-        <div className="min-w-0 flex-1">
+        <div className="w-full min-w-0 flex-1">
           <p className="text-xs text-slate-500">共有用 URL</p>
           <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-center">
             <code className="block w-full truncate rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">

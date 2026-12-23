@@ -74,7 +74,7 @@ export default function UploadDropzone({
             </p>
             <button
               type="button"
-              className="mt-2 text-sm text-link underline"
+              className="mt-2 inline-flex min-h-[48px] items-center text-sm text-link underline"
               onClick={(e) => {
                 e.stopPropagation();
                 onFile(null);

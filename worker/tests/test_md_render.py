@@ -64,3 +64,29 @@ def test_render_html_converts_md_fields():
     assert "<table>" in html and "<td>包装紙</td>" in html
     assert "<strong>中央</strong>" in html
     assert "|---|" not in html and "**" not in html
+
+
+def test_exports_carry_service_name_tsugite():
+    """書き出し（HTML→PDF・Markdown）の末尾にサービス名 TSUGITE を小さく入れる。"""
+    from logimanual.render.render import render_markdown
+    inputs = RenderInputs(
+        manual={"title": "T", "doc_number": None, "manual_type": "fieldwork",
+                "language": "ja", "version": "v1.0"},
+        sections=[], glossary=[],
+    )
+    assert "TSUGITE（ツギテ）で作成" in render_html(inputs)
+    assert "TSUGITE（ツギテ）で作成" in render_markdown(inputs)
+    assert "LogiManual" not in render_html(inputs)
+
+
+def test_exports_carry_tsugite_mark_beside_name():
+    """書き出しの表紙の名前と末尾の「で作成」の横に TSUGITE のマーク（日の丸の赤 #ed272d）を入れる。"""
+    inputs = RenderInputs(
+        manual={"title": "T", "doc_number": None, "manual_type": "fieldwork",
+                "language": "ja", "version": "v1.0"},
+        sections=[], glossary=[],
+    )
+    html = render_html(inputs)
+    assert html.count('class="mark"') == 2
+    assert 'fill="#ed272d"' in html
+    assert '<p class="brand">' in html and html.index('<p class="brand">') < html.index("<h1>")

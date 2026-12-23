@@ -13,8 +13,10 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from .. import platform_core as pc
+from ..auth import can_edit_manual, can_read_manual, optional_user
 from ..config import settings
-from ..db import Job, Manual, ManualSection, ManualStep, Video, get_db
+from ..db import AppUser, Job, Manual, ManualSection, ManualStep, Video, get_db
 from ..queue import enqueue_translated_render
 from ..schemas import (
     AnalysisOut,
@@ -58,7 +60,18 @@ except Exception:  # pragma: no cover
     _HAVE_ANTHROPIC = False
 
 
-def _serialize_manual(manual: Manual) -> ManualOut:
+def _guard_read(db: Session, manual_id: uuid.UUID, user: AppUser | None) -> Manual:
+    """マニュアルを読めるか確かめる。読めないときは存在も知らせず 404。"""
+    manual = db.get(Manual, manual_id)
+    if manual is None:
+        raise HTTPException(status_code=404, detail="manual not found")
+    pc.adopt_job_meta(db, manual)
+    if not can_read_manual(manual, user):
+        raise HTTPException(status_code=404, detail="manual not found")
+    return manual
+
+
+def _serialize_manual(manual: Manual, user: AppUser | None = None) -> ManualOut:
     storage = get_storage()
     sections_out: list[SectionOut] = []
     for section in sorted(manual.sections, key=lambda s: s.order_idx):
@@ -85,11 +98,20 @@ def _serialize_manual(manual: Manual) -> ManualOut:
     out = ManualOut.model_validate(manual)
     out.sections = sections_out
     out.glossary = [GlossaryTermOut.model_validate(g) for g in manual.glossary_terms]
+    out.status_label = pc.STATUS_LABEL_JA.get(manual.status, manual.status)
+    out.tags = list(manual.tags or [])
+    out.has_tenant = manual.tenant_id is not None
+    out.can_edit = can_edit_manual(manual, user)
     return out
 
 
 @router.get("/{manual_id}", response_model=ManualOut)
-def get_manual(manual_id: uuid.UUID, db: Session = Depends(get_db)) -> ManualOut:
+def get_manual(
+    manual_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
+) -> ManualOut:
+    _guard_read(db, manual_id, user)
     stmt = (
         select(Manual)
         .where(Manual.id == manual_id)
@@ -103,15 +125,17 @@ def get_manual(manual_id: uuid.UUID, db: Session = Depends(get_db)) -> ManualOut
     manual = db.execute(stmt).scalar_one_or_none()
     if manual is None:
         raise HTTPException(status_code=404, detail="manual not found")
-    return _serialize_manual(manual)
+    return _serialize_manual(manual, user)
 
 
 @router.get("/{manual_id}/video", response_model=ManualVideoOut)
-def get_manual_video(manual_id: uuid.UUID, db: Session = Depends(get_db)) -> ManualVideoOut:
+def get_manual_video(
+    manual_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
+) -> ManualVideoOut:
     """Source-video playback info for the web viewer (URL + dimensions/duration)."""
-    manual = db.get(Manual, manual_id)
-    if manual is None:
-        raise HTTPException(status_code=404, detail="manual not found")
+    manual = _guard_read(db, manual_id, user)
 
     job = db.get(Job, manual.job_id)
     video = db.get(Video, job.video_id) if job is not None else None
@@ -206,7 +230,11 @@ def patch_step(
     step_id: uuid.UUID,
     body: StepPatch,
     db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
 ) -> StepOut:
+    manual = _guard_read(db, manual_id, user)
+    if not can_edit_manual(manual, user):
+        raise HTTPException(status_code=403, detail="このマニュアルを直す権限がありません")
     step = db.get(ManualStep, step_id)
     if step is None:
         raise HTTPException(status_code=404, detail="step not found")
@@ -216,9 +244,29 @@ def patch_step(
         raise HTTPException(status_code=404, detail="step does not belong to manual")
 
     data = body.model_dump(exclude_unset=True)
-    for field, value in data.items():
-        setattr(step, field, value)
-    db.commit()
+    # セクションをまたぐ並べ替え。移る先は同じマニュアルのセクションだけ
+    new_section_id = data.pop("section_id", None)
+    if new_section_id is not None:
+        target = db.get(ManualSection, new_section_id)
+        if target is None or target.manual_id != manual_id:
+            raise HTTPException(status_code=422, detail="section does not belong to manual")
+    changed = {
+        f: v for f, v in data.items() if getattr(step, f) != v
+    }
+    moves = new_section_id is not None and new_section_id != step.section_id
+    if changed or moves:
+        # 直す前の中身を版として残し、版を1つ上げ、PDF・MD・HTML を作り直す
+        full = db.execute(pc.full_manual_stmt(manual_id)).scalar_one()
+        only_order = set(changed) <= {"order_idx"}
+        note = "手順の並べ替え" if only_order else f"手順「{step.title}」を編集"
+        pc.record_revision(db, full, user, note)
+        for field, value in changed.items():
+            setattr(step, field, value)
+        if moves:
+            step.section_id = new_section_id
+        pc.bump_revision(db, full)
+        db.commit()
+        pc.enqueue_rerender(manual_id)
     db.refresh(step)
 
     out = StepOut.model_validate(step)
@@ -258,9 +306,26 @@ def _read_json_artifact(storage, key: str) -> dict | None:
         return None
 
 
+def _guard_read_soft(db: Session, manual_id: uuid.UUID, user: AppUser | None) -> None:
+    """字幕・クイズは従来 manual の有無を見ずに返していた（空なら空）。
+
+    会社の下書きなど読めないものだけ 404 にし、それ以外は従来どおり。
+    """
+    manual = db.get(Manual, manual_id)
+    if manual is not None:
+        pc.adopt_job_meta(db, manual)
+        if not can_read_manual(manual, user):
+            raise HTTPException(status_code=404, detail="manual not found")
+
+
 @router.get("/{manual_id}/captions", response_model=CaptionsOut)
-def get_manual_captions(manual_id: uuid.UUID) -> CaptionsOut:
+def get_manual_captions(
+    manual_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
+) -> CaptionsOut:
     """Persisted transcription captions. Returns ``{"segments": []}`` if absent."""
+    _guard_read_soft(db, manual_id, user)
     storage = get_storage()
     data = _read_json_artifact(storage, output_captions_key(str(manual_id)))
     segments = (data or {}).get("segments") if isinstance(data, dict) else None
@@ -268,8 +333,13 @@ def get_manual_captions(manual_id: uuid.UUID) -> CaptionsOut:
 
 
 @router.get("/{manual_id}/quiz", response_model=QuizOut)
-def get_manual_quiz(manual_id: uuid.UUID) -> QuizOut:
+def get_manual_quiz(
+    manual_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
+) -> QuizOut:
     """Auto-generated comprehension quiz. Returns ``{"questions": []}`` if absent."""
+    _guard_read_soft(db, manual_id, user)
     storage = get_storage()
     data = _read_json_artifact(storage, output_quiz_key(str(manual_id)))
     questions = (data or {}).get("questions") if isinstance(data, dict) else None
@@ -513,13 +583,18 @@ def _cost_jpy(duration_sec: float | None, rate: int) -> int | None:
 
 
 @router.get("/{manual_id}/analysis", response_model=AnalysisOut)
-def get_manual_analysis(manual_id: uuid.UUID, db: Session = Depends(get_db)) -> AnalysisOut:
+def get_manual_analysis(
+    manual_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
+) -> AnalysisOut:
     """Work time/cost analysis + AI 時短提案 (cache-through, like /translate).
 
     Serves ``outputs/{id}/work_analysis.json`` when the pipeline persisted it;
     otherwise builds it on demand from DB timestamps (deterministic) plus an
     optional LLM kaizen pass, caches the result, and returns it.
     """
+    _guard_read_soft(db, manual_id, user)
     storage = get_storage()
     cache_key = output_analysis_key(str(manual_id))
     llm_ready = _HAVE_ANTHROPIC and bool(settings.ANTHROPIC_API_KEY)
@@ -907,7 +982,9 @@ def _translate_manual(manual: Manual, lang: str, analysis: dict | None = None) -
     return data
 
 
-def _ensure_translation(storage, db: Session, manual_id: uuid.UUID, lang: str) -> dict:
+def _ensure_translation(
+    storage, db: Session, manual_id: uuid.UUID, lang: str, refresh: bool = False
+) -> dict:
     """Return the (cached or freshly produced+cached) translation dict for lang.
 
     Includes the translated static labels and, when a work-analysis artifact
@@ -916,7 +993,7 @@ def _ensure_translation(storage, db: Session, manual_id: uuid.UUID, lang: str) -
     """
     cache_key = output_translation_key(str(manual_id), lang)
     cached = _read_json_artifact(storage, cache_key)
-    if isinstance(cached, dict):
+    if isinstance(cached, dict) and not refresh:
         return cached
 
     stmt = (
@@ -936,6 +1013,8 @@ def _ensure_translation(storage, db: Session, manual_id: uuid.UUID, lang: str) -
         translated = _translate_manual(manual, lang, analysis)
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    # どの版の日本語から訳したかを残す（直した後に「翻訳し直し」と分かるように）
+    translated["source_revision"] = manual.revision or 1
 
     # Cache the artifact (best-effort; never fail the request on a write error).
     try:
@@ -951,7 +1030,9 @@ def _ensure_translation(storage, db: Session, manual_id: uuid.UUID, lang: str) -
 def translate_manual(
     manual_id: uuid.UUID,
     lang: str = Query(..., min_length=2, max_length=8),
+    refresh: bool = Query(default=False),
     db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
 ) -> TranslationOut:
     """On-demand, cache-through translation of a manual into ``lang``.
 
@@ -960,8 +1041,22 @@ def translate_manual(
     """
     if lang not in _TRANSLATE_ALLOWLIST:
         raise HTTPException(status_code=400, detail=f"unsupported language: {lang}")
-    translated = _ensure_translation(get_storage(), db, manual_id, lang)
-    return TranslationOut.model_validate(translated)
+    manual = _guard_read(db, manual_id, user)
+    if refresh and not can_edit_manual(manual, user):
+        raise HTTPException(status_code=403, detail="翻訳し直しは直す権限のある人だけができます")
+    storage = get_storage()
+    translated = _ensure_translation(storage, db, manual_id, lang, refresh=refresh)
+    out = TranslationOut.model_validate(translated)
+    out.current_revision = manual.revision or 1
+    out.source_revision = int(translated.get("source_revision") or 1)
+    out.stale = lang != "ja" and out.source_revision != out.current_revision
+    if refresh and lang != "ja":
+        # 訳し直したら、その言語の PDF・MD・HTML も作り直す
+        try:
+            enqueue_translated_render(str(manual_id), lang)
+        except Exception:  # noqa: BLE001
+            log.warning("translated re-render enqueue failed", exc_info=True)
+    return out
 
 
 # Export format -> (storage filename pattern, media type, download extension)
@@ -982,10 +1077,9 @@ def export_manual(
     format: Literal["pdf", "md", "html"] = Query("pdf"),
     lang: str = Query("ja"),
     db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
 ):
-    manual = db.get(Manual, manual_id)
-    if manual is None:
-        raise HTTPException(status_code=404, detail="manual not found")
+    manual = _guard_read(db, manual_id, user)
 
     storage = get_storage()
     ext = format

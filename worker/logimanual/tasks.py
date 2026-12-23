@@ -22,3 +22,15 @@ def render_translated_manual(manual_id: str, lang: str) -> dict:
     from .render.translate_render import render_translated
 
     return render_translated(manual_id, lang)
+
+
+def rerender_manual(manual_id: str) -> dict:
+    """RQ job: 編集・対話の直しの後に、日本語版の PDF・MD・HTML を今の DB の中身で作り直す。
+
+    API が保存のたびに ``rr:{manual_id}`` の id で積む（同じものは重ねない）。
+    書き出し先は生成時と同じ安定キー（outputs/{id}/manual.{md,html,pdf}）なので、
+    共有済みのダウンロード URL はそのまま新しい中身を返す。
+    """
+    from .rerender import rerender
+
+    return rerender(manual_id)

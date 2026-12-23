@@ -156,6 +156,12 @@ class JobCreate(BaseModel):
     video_id: uuid.UUID
     youtube_url: Optional[str] = None
     manual_type: Literal["auto", "screen", "fieldwork"] = "auto"
+    # アップロード時の入力（完成したマニュアルに引き継ぐ）
+    title: Optional[str] = Field(default=None, max_length=200)
+    folder_site: Optional[str] = Field(default=None, max_length=120)
+    folder_process: Optional[str] = Field(default=None, max_length=120)
+    tags: Optional[List[str]] = None
+    worker_name: Optional[str] = Field(default=None, max_length=120)
 
 
 class JobCreateResponse(BaseModel):
@@ -263,6 +269,18 @@ class ManualOut(BaseModel):
     created_at: UtcDateTime
     sections: List[SectionOut] = []
     glossary: List[GlossaryTermOut] = []
+    # ---- プラットフォーム化 ----
+    status: str = "published"
+    status_label: str = "公開"
+    revision: int = 1
+    reviewed_revision: Optional[int] = None
+    folder_site: Optional[str] = None
+    folder_process: Optional[str] = None
+    tags: Optional[List[str]] = None  # 返すときは必ず list（_serialize_manual）
+    worker_name: Optional[str] = None
+    updated_at: Optional[UtcDateTime] = None
+    has_tenant: bool = False
+    can_edit: bool = True
 
 
 class ManualVideoOut(BaseModel):
@@ -375,6 +393,10 @@ class TranslationOut(BaseModel):
     title: str
     sections: List[TranslatedSection] = []
     glossary: List[TranslatedGlossaryTerm] = []
+    # 翻訳した時の日本語の版。今の版と違えば stale=True（「日本語が変わったので翻訳し直し」）
+    source_revision: int = 1
+    current_revision: int = 1
+    stale: bool = False
 
 
 class StepPatch(BaseModel):
@@ -383,6 +405,10 @@ class StepPatch(BaseModel):
     description_md: Optional[str] = None
     is_critical: Optional[bool] = None
     order_idx: Optional[int] = None
+    # 並べ替えでセクションをまたぐとき、移る先のセクション（同じマニュアルの中だけ）
+    section_id: Optional[uuid.UUID] = None
+    safety_warning: Optional[str] = None
+    op_box_md: Optional[str] = None
 
 
 # ==========================================================================

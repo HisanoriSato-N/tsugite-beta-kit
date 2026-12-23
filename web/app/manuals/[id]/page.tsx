@@ -10,14 +10,22 @@ import DisclaimerBox from "@/components/DisclaimerBox";
 import ExportBar from "@/components/ExportBar";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SharePanel from "@/components/SharePanel";
+import ChatEditPanel from "@/components/ChatEditPanel";
+import ManualAdminPanel from "@/components/ManualAdminPanel";
+import VoiceSearchButton from "@/components/VoiceSearchButton";
+import { normalize, tokens } from "@/lib/textNorm";
 import StepPlayCard, {
   formatMmSs,
   type StepTextOverride,
 } from "@/components/StepPlayCard";
 import {
   ApiError,
+  cachedMe,
   getCaptions,
   getManual,
+  getMe,
+  getMyChecks,
+  putCheck,
   getManualVideo,
   getQuiz,
   getTranslation,
@@ -29,6 +37,7 @@ import type {
   Manual,
   ManualTranslation,
   ManualVideo,
+  Me,
   QuizQuestion,
   WorkAnalysis as WorkAnalysisData,
   Step,
@@ -71,9 +80,21 @@ export default function ManualViewerPage({
   const [translating, setTranslating] = useState(false);
   const [translateNotice, setTranslateNotice] = useState<string | null>(null);
 
-  // 現場 UX：検索・確認済み。
+  // 現場 UX：検索・確認済み。一覧の検索から来たら ?q= を引き継ぐ。
   const [query, setQuery] = useState("");
   const [doneSteps, setDoneSteps] = useState<Record<string, boolean>>({});
+  // ログイン・対話で直す・再読み込み
+  const [me, setMe] = useState<Me | null>(null);
+  const [editingStepId, setEditingStepId] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q");
+    if (q) setQuery(q);
+    setMe(cachedMe<Me>());
+    getMe().then(setMe);
+  }, []);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playerRef = useRef<HTMLDivElement | null>(null);
@@ -84,7 +105,14 @@ export default function ManualViewerPage({
     (async () => {
       try {
         const m = await getManual(manualId);
-        if (!cancelled) setManual(m);
+        if (!cancelled) {
+          setManual(m);
+          // 一覧の検索結果から来たときは、その手順へ移る
+          const hash = window.location.hash;
+          if (hash.startsWith("#step-")) {
+            setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: "center" }), 300);
+          }
+        }
       } catch (err) {
         if (!cancelled)
           setError(
@@ -95,7 +123,7 @@ export default function ManualViewerPage({
     return () => {
       cancelled = true;
     };
-  }, [manualId]);
+  }, [manualId, reloadKey]);
 
   // 元動画のストリーミング情報の取得（失敗しても本文は表示する）。
   useEffect(() => {
@@ -177,7 +205,15 @@ export default function ManualViewerPage({
       }
     }
     setDoneSteps(next);
-  }, [manual, manualId]);
+    // ログイン中で会社のマニュアルなら、サーバーに保存した確認（習熟度）を使う
+    if (me && manual.has_tenant) {
+      getMyChecks(manualId)
+        .then((ids) => setDoneSteps(Object.fromEntries(ids.map((id) => [id, true]))))
+        .catch(() => {
+          /* 端末の記録のまま */
+        });
+    }
+  }, [manual, manualId, me]);
 
   const toggleDone = useCallback(
     (stepId: string, next: boolean) => {
@@ -188,8 +224,13 @@ export default function ManualViewerPage({
       } catch {
         /* noop */
       }
+      if (me && manual?.has_tenant) {
+        putCheck(manualId, stepId, next).catch(() => {
+          /* 端末には残っている */
+        });
+      }
     },
-    [manualId],
+    [manualId, me, manual?.has_tenant],
   );
 
   // 言語切り替え。ja は原文。それ以外はキャッシュ優先で取得し、503/失敗時は ja へ復帰。
@@ -335,15 +376,18 @@ export default function ManualViewerPage({
   const progressPct =
     totalSteps > 0 ? Math.round((doneCount / totalSteps) * 100) : 0;
 
-  // 検索でヒットした手順 ID（タイトル／説明を case-insensitive 部分一致）。
-  const trimmedQuery = query.trim().toLowerCase();
+  // 検索でヒットした手順 ID。題名・説明・注意書き・操作を、表記ゆれをそろえて AND で探す。
+  const trimmedQuery = query.trim();
   const matchedStepIds = useMemo(() => {
-    if (!manual || !trimmedQuery) return null; // null = 絞り込みなし
+    const toks = tokens(trimmedQuery);
+    if (!manual || toks.length === 0) return null; // null = 絞り込みなし
     const set = new Set<string>();
     for (const section of manual.sections) {
       for (const step of section.steps) {
-        const hay = `${step.title} ${step.description_md ?? ""}`.toLowerCase();
-        if (hay.includes(trimmedQuery)) set.add(step.id);
+        const hay = normalize(
+          `${step.title} ${step.description_md ?? ""} ${step.safety_warning ?? ""} ${step.op_box_md ?? ""}`,
+        );
+        if (toks.every((t) => hay.includes(t))) set.add(step.id);
       }
     }
     return set;
@@ -446,9 +490,62 @@ export default function ManualViewerPage({
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10">
-      {/* エクスポートバー + 言語スイッチャ（上部） */}
+      {/* スマホ（〜lg）：検索欄と「今の手順」を画面の上に固定 */}
+      <div
+        data-testid="mobile-sticky-bar"
+        className="no-print sticky top-0 z-30 -mx-4 mb-4 border-b border-slate-200 bg-white/95 px-4 py-2 shadow-sm backdrop-blur lg:hidden"
+      >
+        <div className="flex items-center gap-2">
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="🔍 手順を探す（ﾃｰﾌﾟ／てーぷ でも可）"
+            aria-label="手順を検索"
+            className="min-h-[56px] min-w-0 flex-1 rounded-xl border-2 border-brand-ink bg-white px-3 text-base focus:border-brand-orange focus:outline-none"
+          />
+          {trimmedQuery ? (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              className="min-h-[56px] shrink-0 rounded-xl bg-slate-100 px-4 text-sm font-bold text-brand-ink"
+            >
+              クリア
+            </button>
+          ) : (
+            <VoiceSearchButton onText={setQuery} className="shrink-0" />
+          )}
+        </div>
+        <p className="mt-1 truncate text-xs text-slate-600">
+          <span className="font-bold text-brand-orange-ink">今の手順：</span>
+          {activeStep ? (
+            <>
+              {activeStep.is_critical && <span className="text-safety">★</span>}
+              {activeStep.step_no ? `${activeStep.step_no}. ` : ""}
+              {activeStep.title}
+              {activeStep.timestamp_sec != null && ` (${formatMmSs(activeStep.timestamp_sec)})`}
+            </>
+          ) : matchCount != null ? (
+            `${matchCount} 件の手順が一致`
+          ) : (
+            "動画を再生すると、ここに今の手順が出ます"
+          )}
+        </p>
+      </div>
+
+      {/* エクスポートバー + 言語スイッチャ（上部）。スマホでは書き出しを折りたたむ */}
       <div className="no-print mb-6 flex flex-wrap items-center justify-between gap-3">
-        <ExportBar manualId={manual.id} lang={lang} title={displayTitle} />
+        <div className="hidden lg:block">
+          <ExportBar manualId={manual.id} lang={lang} title={displayTitle} />
+        </div>
+        <details data-testid="export-collapse" className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 lg:hidden">
+          <summary className="flex min-h-[48px] cursor-pointer items-center text-sm font-bold text-heading">
+            📥 書き出し・編集（PDF・Markdown・HTML）
+          </summary>
+          <div className="mt-2">
+            <ExportBar manualId={manual.id} lang={lang} title={displayTitle} />
+          </div>
+        </details>
         <LanguageSwitcher
           value={lang}
           onChange={handleLangChange}
@@ -456,6 +553,31 @@ export default function ManualViewerPage({
           notice={translateNotice}
         />
       </div>
+      {activeTranslation?.stale && (
+        <div className="no-print mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+          ⚠ 日本語が変わったので、この言語は翻訳し直しが必要です（翻訳は第{activeTranslation.source_revision}版、今は第
+          {activeTranslation.current_revision}版）。
+          {manual.can_edit && (
+            <button
+              type="button"
+              className="ml-2 inline-flex min-h-[48px] items-center font-bold underline"
+              onClick={async () => {
+                setTranslating(true);
+                try {
+                  const t = await getTranslation(manualId, lang, true);
+                  setTranslations((prev) => ({ ...prev, [lang]: t }));
+                } catch {
+                  setTranslateNotice("翻訳し直しに失敗しました");
+                } finally {
+                  setTranslating(false);
+                }
+              }}
+            >
+              翻訳し直す
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 表紙 */}
       <section className="card mb-6 p-6 sm:p-8">
@@ -465,6 +587,25 @@ export default function ManualViewerPage({
         <h1 className="mt-2 text-2xl font-black leading-tight text-heading sm:text-3xl">
           {displayTitle}
         </h1>
+        {(manual.folder_site || manual.folder_process || (manual.tags ?? []).length > 0 || manual.worker_name || manual.status) && (
+          <div className="mt-2 flex flex-wrap items-center gap-1 text-xs">
+            {manual.status && (
+              <span className="rounded bg-slate-100 px-2 py-0.5 font-bold text-slate-600">{manual.status_label}</span>
+            )}
+            {(manual.folder_site || manual.folder_process) && (
+              <span className="text-slate-500">
+                📁 {manual.folder_site || "未分類"}
+                {manual.folder_process ? ` ／ ${manual.folder_process}` : ""}
+              </span>
+            )}
+            {manual.worker_name && (
+              <span className="rounded-full bg-amber-50 px-2 py-0.5 font-bold text-amber-700">👷 {manual.worker_name}</span>
+            )}
+            {(manual.tags ?? []).map((t) => (
+              <span key={t} className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">#{t}</span>
+            ))}
+          </div>
+        )}
         <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-slate-600 sm:grid-cols-4">
           {manual.doc_number && (
             <div>
@@ -491,6 +632,9 @@ export default function ManualViewerPage({
         </dl>
       </section>
 
+      {/* 状態・フォルダ・版の記録（旧版のサーバーでは出ない） */}
+      <ManualAdminPanel manual={manual} me={me} onChanged={reload} />
+
       {/* AI 免責 */}
       <div className="mb-6">
         <DisclaimerBox />
@@ -511,8 +655,8 @@ export default function ManualViewerPage({
 
       {/* 現場 UX：検索 + 確認進捗（画面専用） */}
       <div className="no-print mb-8 space-y-4">
-        {/* 検索 */}
-        <div className="card p-4">
+        {/* 検索（スマホは上の固定バーを使う） */}
+        <div className="card hidden p-4 lg:block">
           <label
             htmlFor="step-search"
             className="text-sm font-bold text-heading"
@@ -526,13 +670,14 @@ export default function ManualViewerPage({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="手順名・説明で絞り込み"
-              className="min-h-[44px] flex-1 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 shadow-sm focus:border-opbox-bar focus:outline-none"
+              className="input-lg min-w-0 flex-1"
             />
+            <VoiceSearchButton onText={setQuery} className="shrink-0" />
             {trimmedQuery && (
               <button
                 type="button"
                 onClick={() => setQuery("")}
-                className="btn-secondary min-h-[44px]"
+                className="btn-secondary"
               >
                 クリア
               </button>
@@ -573,7 +718,7 @@ export default function ManualViewerPage({
       {/* 二カラム：左 = sticky 動画 / 右 = 手順リスト（モバイルは縦積み） */}
       <div className="lg:grid lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:gap-8">
         {/* 左：動画（モバイルは上部 sticky、デスクトップは sticky 列） */}
-        <div className="no-print sticky top-0 z-20 -mx-4 mb-6 bg-slate-50 px-4 pb-3 pt-3 lg:top-6 lg:z-10 lg:mx-0 lg:mb-0 lg:self-start lg:bg-transparent lg:px-0 lg:pb-0 lg:pt-0">
+        <div className="no-print mb-6 lg:sticky lg:top-6 lg:z-10 lg:mb-0 lg:self-start">
           {PlayerRegion}
         </div>
 
@@ -640,17 +785,38 @@ export default function ManualViewerPage({
                           }
                         : undefined;
                       return (
-                        <StepPlayCard
-                          key={step.id}
-                          step={step}
-                          index={origIdx}
-                          canPlay={canPlay}
-                          active={activeStepId === step.id}
-                          onPlay={(sec) => handlePlayStep(sec, step.id)}
-                          done={!!doneSteps[step.id]}
-                          onToggleDone={(next) => toggleDone(step.id, next)}
-                          override={override}
-                        />
+                        <div key={step.id} id={`step-${step.id}`} className="scroll-mt-28">
+                          <StepPlayCard
+                            step={step}
+                            index={origIdx}
+                            canPlay={canPlay}
+                            active={activeStepId === step.id}
+                            onPlay={(sec) => handlePlayStep(sec, step.id)}
+                            done={!!doneSteps[step.id]}
+                            onToggleDone={(next) => toggleDone(step.id, next)}
+                            override={override}
+                          />
+                          {manual.can_edit !== false && lang === "ja" && (
+                            editingStepId === step.id ? (
+                              <ChatEditPanel
+                                manualId={manual.id}
+                                step={step}
+                                onApplied={reload}
+                                onClose={() => setEditingStepId(null)}
+                              />
+                            ) : (
+                              <div className="no-print mt-1 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingStepId(step.id)}
+                                  className="inline-flex min-h-[48px] items-center text-sm text-slate-600 underline hover:text-brand-orange-ink"
+                                >
+                                  ✏️ ここを直す（AI に頼む・手で直す）
+                                </button>
+                              </div>
+                            )
+                          )}
+                        </div>
                       );
                     })}
                   </div>

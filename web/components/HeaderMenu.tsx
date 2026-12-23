@@ -39,7 +39,7 @@ export default function HeaderMenu({
 
   return (
     <details ref={ref} className="group relative">
-      <summary className="cursor-pointer list-none text-heading hover:text-link [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex min-h-[56px] cursor-pointer list-none items-center text-heading hover:text-link [&::-webkit-details-marker]:hidden">
         {label}
       </summary>
       <div

@@ -2,7 +2,7 @@
   "name": "logimanual-web",
   "version": "1.0.0",
   "private": true,
-  "description": "LogiManual web frontend — 物流現場向け 動画→図解作業マニュアル自動生成",
+  "description": "TSUGITE web frontend — 現場のための動画マニュアルプラットフォーム（旧名 LogiManual）",
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",

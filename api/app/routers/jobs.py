@@ -9,7 +9,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from sse_starlette.sse import EventSourceResponse
 
-from ..db import Job, Manual, Video, get_db, SessionLocal
+from .. import platform_core as pc
+from ..auth import optional_user
+from ..db import AppUser, Job, Manual, Video, get_db, SessionLocal
 from ..queue import enqueue_pipeline
 from ..schemas import JobCreate, JobCreateResponse, JobErrorOut, JobOut
 from ..storage import error_report_key, get_storage
@@ -27,7 +29,11 @@ def _manual_id_for(db, job_id) -> "uuid.UUID | None":
 
 
 @router.post("", response_model=JobCreateResponse, status_code=201)
-def create_job(body: JobCreate, db: Session = Depends(get_db)) -> JobCreateResponse:
+def create_job(
+    body: JobCreate,
+    db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
+) -> JobCreateResponse:
     video = db.get(Video, body.video_id)
     if video is None:
         raise HTTPException(status_code=404, detail="video not found")
@@ -37,7 +43,18 @@ def create_job(body: JobCreate, db: Session = Depends(get_db)) -> JobCreateRespo
             detail=f"video not ready (status={video.status}); upload must be complete",
         )
 
-    job = Job(video_id=video.id, status="queued", progress_pct=0)
+    # 題名・フォルダ・タグ・作業者と、ログインしていれば会社を残す（完成時に引き継ぐ）
+    meta = {
+        "title": pc.clean_text(body.title, 200),
+        "folder_site": pc.clean_text(body.folder_site),
+        "folder_process": pc.clean_text(body.folder_process),
+        "tags": pc.clean_tags(body.tags or []),
+        "worker_name": pc.clean_text(body.worker_name),
+        "tenant_id": str(user.tenant_id) if user is not None else None,
+        "created_by": str(user.id) if user is not None else None,
+    }
+    meta = {k: v for k, v in meta.items() if v}
+    job = Job(video_id=video.id, status="queued", progress_pct=0, meta_json=meta or None)
     db.add(job)
     db.commit()
     db.refresh(job)
@@ -55,6 +72,35 @@ def create_job(body: JobCreate, db: Session = Depends(get_db)) -> JobCreateRespo
         db.commit()
         raise HTTPException(status_code=503, detail="queue unavailable; please retry")
 
+    return JobCreateResponse(job_id=job.id)
+
+
+@router.post("/{job_id}/retry", response_model=JobCreateResponse)
+def retry_job(
+    job_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
+) -> JobCreateResponse:
+    """失敗したジョブを同じ動画・同じ入力でやり直す（新しいジョブを作る）。"""
+    old = db.get(Job, job_id)
+    if old is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    if old.status != "failed":
+        raise HTTPException(status_code=409, detail="やり直せるのは失敗したジョブだけです")
+    tid = (old.meta_json or {}).get("tenant_id")
+    if tid and (user is None or str(user.tenant_id) != tid):
+        raise HTTPException(status_code=404, detail="job not found")
+    job = Job(video_id=old.video_id, status="queued", progress_pct=0, meta_json=old.meta_json)
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    try:
+        enqueue_pipeline(str(job.id))
+    except Exception as exc:  # noqa: BLE001
+        job.status = "failed"
+        job.error = f"ジョブの登録に失敗しました（キュー接続不可）: {exc}"[:2000]
+        db.commit()
+        raise HTTPException(status_code=503, detail="queue unavailable; please retry")
     return JobCreateResponse(job_id=job.id)
 
 

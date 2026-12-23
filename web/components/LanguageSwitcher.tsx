@@ -47,7 +47,7 @@ export default function LanguageSwitcher({
         value={value}
         disabled={loading}
         onChange={(e) => onChange(e.target.value as TranslationLang)}
-        className="min-h-[44px] rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-heading shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+        className="min-h-[56px] rounded-xl border-2 border-brand-ink bg-white px-3 py-2 text-base font-bold text-heading shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {LANG_OPTIONS.map((o) => (
           <option key={o.code} value={o.code}>

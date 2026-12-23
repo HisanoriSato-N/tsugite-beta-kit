@@ -39,6 +39,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import config
+from ..auth import optional_user, visible_manual_filter
+from ..db import AppUser
 from ..db import (
     Learner,
     LearningAssignment,
@@ -280,9 +282,18 @@ def _view_out(a: LearningAssignment, lr: Learner, m: Manual, quiz: _QuizCache) -
 # --------------------------------------------------------------------------
 @router.get("/manual-options", response_model=list[ManualOptionOut])
 def manual_options(q: Optional[str] = Query(default=None, max_length=100),
-                   db: Session = Depends(get_db)) -> list[ManualOptionOut]:
-    """割当に使うマニュアルの候補（新しい順・最大100件）。q はタイトルの部分一致。"""
-    stmt = select(Manual).order_by(Manual.created_at.desc(), Manual.title).limit(100)
+                   db: Session = Depends(get_db),
+                   user: Optional[AppUser] = Depends(optional_user)) -> list[ManualOptionOut]:
+    """割当に使うマニュアルの候補（新しい順・最大100件）。q はタイトルの部分一致。
+
+    会社のマニュアルは同じ会社の人にだけ出す（ログインなしは会社の無いものだけ）。
+    """
+    stmt = (
+        select(Manual)
+        .where(visible_manual_filter(user))
+        .order_by(Manual.created_at.desc(), Manual.title)
+        .limit(100)
+    )
     if q and q.strip():
         # 「%」「_」も文字そのものとして探す（LIKE のワイルドカードにしない。TP-BH2-18）
         stmt = stmt.where(Manual.title.contains(q.strip(), autoescape=True))

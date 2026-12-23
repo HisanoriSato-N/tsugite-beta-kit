@@ -22,9 +22,66 @@ import type {
   UploadInitResponse,
 } from "./types";
 
+/**
+ * API の基点。Vercel のプレビュー（と API_PROXY=1 のローカル）は同じ origin の
+ * /api-proxy を通して Next.js の rewrites で API へ中継する（本番 API の CORS は
+ * 本番ドメインだけを許可しているため。next.config.js 参照）。
+ */
 export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000"
+  process.env.NEXT_PUBLIC_API_PROXY === "1"
+    ? "/api-proxy"
+    : (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000")
 ).replace(/\/+$/, "");
+
+// --------------------------------------------------------------------------
+// ログイン。トークンはこの端末の localStorage に置き、Bearer で送る。
+// --------------------------------------------------------------------------
+const TOKEN_KEY = "logimanual:token";
+const ME_KEY = "logimanual:me";
+
+export function getToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setSession(token: string | null, me?: unknown): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+    if (me) localStorage.setItem(ME_KEY, JSON.stringify(me));
+    else if (!token) localStorage.removeItem(ME_KEY);
+  } catch {
+    /* noop */
+  }
+  window.dispatchEvent(new Event("logimanual:auth"));
+}
+
+export function cachedMe<T>(): T | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(ME_KEY);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function authHeaders(): Record<string, string> {
+  const t = getToken();
+  return t ? { Authorization: `Bearer ${t}` } : {};
+}
+
+/** <a href> や <video src> 用（ヘッダーを付けられない）。ログイン中だけ access_token を足す。 */
+export function withToken(url: string): string {
+  const t = getToken();
+  if (!t) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(t)}`;
+}
 
 /** チャンクサイズ（既定 8 MiB）。.env の UPLOAD_CHUNK_BYTES と揃える。 */
 export const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
@@ -45,6 +102,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       Accept: "application/json",
+      ...authHeaders(),
       ...(init?.body && !(init.body instanceof ArrayBuffer) && !(init.body instanceof Blob)
         ? { "Content-Type": "application/json" }
         : {}),
@@ -278,6 +336,12 @@ export async function createJob(params: {
   videoId: string;
   youtubeUrl?: string;
   manualType: ManualType;
+  /** 題名・フォルダ・タグ・作業者（古い API は無視するだけ） */
+  title?: string;
+  folderSite?: string;
+  folderProcess?: string;
+  tags?: string[];
+  workerName?: string;
 }): Promise<JobCreateResponse> {
   return request<JobCreateResponse>("/api/jobs", {
     method: "POST",
@@ -285,7 +349,19 @@ export async function createJob(params: {
       video_id: params.videoId,
       ...(params.youtubeUrl ? { youtube_url: params.youtubeUrl } : {}),
       manual_type: params.manualType,
+      ...(params.title ? { title: params.title } : {}),
+      ...(params.folderSite ? { folder_site: params.folderSite } : {}),
+      ...(params.folderProcess ? { folder_process: params.folderProcess } : {}),
+      ...(params.tags && params.tags.length ? { tags: params.tags } : {}),
+      ...(params.workerName ? { worker_name: params.workerName } : {}),
     }),
+  });
+}
+
+/** 失敗したジョブを同じ動画・同じ入力でやり直す。 */
+export async function retryJob(jobId: string): Promise<JobCreateResponse> {
+  return request<JobCreateResponse>(`/api/jobs/${encodeURIComponent(jobId)}/retry`, {
+    method: "POST",
   });
 }
 
@@ -411,7 +487,9 @@ export function exportUrl(
   lang: string = "ja",
 ): string {
   const l = lang && lang !== "ja" ? `&lang=${encodeURIComponent(lang)}` : "";
-  return `${API_BASE_URL}/api/manuals/${encodeURIComponent(manualId)}/export?format=${format}${l}`;
+  return withToken(
+    `${API_BASE_URL}/api/manuals/${encodeURIComponent(manualId)}/export?format=${format}${l}`,
+  );
 }
 
 /**
@@ -431,7 +509,7 @@ export async function fetchTranslatedExport(
   const interval = opts.intervalMs ?? 4000;
   const maxAttempts = opts.maxAttempts ?? 45; // ~3分
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const res = await fetch(url, { headers: { Accept: "*/*" } });
+    const res = await fetch(url, { headers: { Accept: "*/*", ...authHeaders() } });
     if (res.status === 200) {
       onStatus?.("ready");
       return await res.blob();
@@ -475,7 +553,7 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
 export function mediaUrl(u?: string | null): string {
   if (!u) return "";
   if (u.startsWith("http")) return u;
-  return `${API_BASE_URL}${u}`;
+  return withToken(`${API_BASE_URL}${u}`);
 }
 
 /** 元動画のストリーミング情報を取得する（range/seek 対応 URL を含む）。 */
@@ -522,9 +600,10 @@ export async function getWorkAnalysis(
 export async function getTranslation(
   manualId: string,
   lang: string,
+  refresh = false,
 ): Promise<ManualTranslation> {
   return request<ManualTranslation>(
-    `/api/manuals/${encodeURIComponent(manualId)}/translate?lang=${encodeURIComponent(lang)}`,
+    `/api/manuals/${encodeURIComponent(manualId)}/translate?lang=${encodeURIComponent(lang)}${refresh ? "&refresh=true" : ""}`,
   );
 }
 
@@ -1321,4 +1400,240 @@ export async function draftReminders(body: ReminderDraftRequest): Promise<Remind
 export function learnerLinkUrl(link: string): string {
   if (typeof window === "undefined") return link;
   return `${window.location.origin}${link}`;
+}
+
+// --------------------------------------------------------------------------
+// 一覧・横断検索・フォルダ/タグ・状態と版・確認チェック・対話で直す・ログイン
+// --------------------------------------------------------------------------
+import type {
+  EditProposal,
+  Facets,
+  ManualList,
+  ManualMetaPatch,
+  ManualStatus,
+  ManualSummary,
+  Me,
+  Revision,
+} from "./types";
+import { buildFallbackEntries, searchFallback, summarizeManual } from "./libraryFallback";
+
+export interface ListParams {
+  q?: string;
+  site?: string;
+  process?: string;
+  tags?: string[];
+  worker?: string;
+  status?: ManualStatus;
+}
+
+function listQuery(p: ListParams): string {
+  const qs = new URLSearchParams();
+  if (p.q) qs.set("q", p.q);
+  if (p.site) qs.set("site", p.site);
+  if (p.process) qs.set("process", p.process);
+  for (const t of p.tags ?? []) qs.append("tag", t);
+  if (p.worker) qs.set("worker", p.worker);
+  if (p.status) qs.set("status", p.status);
+  const s = qs.toString();
+  return s ? `?${s}` : "";
+}
+
+/** 古い API（/api/manuals が無い）かどうか。404/405/422 を「無い」とみなす。 */
+function isMissingEndpoint(e: unknown): boolean {
+  return e instanceof ApiError && [404, 405, 422].includes(e.status);
+}
+
+// 予備モード用のキャッシュ（同じ画面で何度も取りに行かない）。
+let fallbackCache: Promise<{ summary: ManualSummary; entries: ReturnType<typeof buildFallbackEntries> }[]> | null = null;
+
+async function loadFallback() {
+  if (!fallbackCache) {
+    fallbackCache = (async () => {
+      const opts = await request<{ id: string }[]>("/api/learning/manual-options");
+      const rows = await Promise.all(
+        opts.map(async (o) => {
+          try {
+            const m = await getManual(o.id);
+            let caps: { start: number; end: number; text: string }[] = [];
+            try {
+              caps = (await getCaptions(o.id)).segments ?? [];
+            } catch {
+              /* 字幕なしで続行 */
+            }
+            return { summary: summarizeManual(m), entries: buildFallbackEntries(m, caps) };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      return rows.filter((r): r is NonNullable<typeof r> => r !== null);
+    })();
+    fallbackCache.catch(() => {
+      fallbackCache = null;
+    });
+  }
+  return fallbackCache;
+}
+
+/** マニュアル一覧・横断検索。API が古ければ画面側で同じ規則の検索をする（予備モード）。 */
+export async function listManuals(p: ListParams = {}): Promise<ManualList> {
+  try {
+    return await request<ManualList>(`/api/manuals${listQuery(p)}`);
+  } catch (e) {
+    if (!isMissingEndpoint(e)) throw e;
+  }
+  const rows = await loadFallback();
+  return { ...searchFallback(rows, p), fallback: true };
+}
+
+export async function getFacets(): Promise<Facets & { fallback?: boolean }> {
+  try {
+    return await request<Facets>("/api/manuals/facets");
+  } catch (e) {
+    if (!isMissingEndpoint(e)) throw e;
+  }
+  const rows = await loadFallback();
+  const sites = new Map<string, Map<string, number>>();
+  const siteCount = new Map<string, number>();
+  const tags = new Map<string, number>();
+  for (const { summary: s } of rows) {
+    const site = s.folder_site || "（未分類）";
+    siteCount.set(site, (siteCount.get(site) ?? 0) + 1);
+    if (s.folder_process) {
+      const m = sites.get(site) ?? new Map<string, number>();
+      m.set(s.folder_process, (m.get(s.folder_process) ?? 0) + 1);
+      sites.set(site, m);
+    }
+    for (const t of s.tags) tags.set(t, (tags.get(t) ?? 0) + 1);
+  }
+  return {
+    fallback: true,
+    folders: [...siteCount.entries()].map(([site, count]) => ({
+      site,
+      count,
+      processes: [...(sites.get(site) ?? new Map()).entries()].map(([name, n]) => ({ name, count: n })),
+    })),
+    tags: [...tags.entries()].map(([name, count]) => ({ name, count })),
+    workers: [],
+    statuses: [],
+  };
+}
+
+export async function patchManualMeta(manualId: string, patch: ManualMetaPatch): Promise<ManualSummary> {
+  return request<ManualSummary>(`/api/manuals/${encodeURIComponent(manualId)}/meta`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function changeManualStatus(
+  manualId: string,
+  status: ManualStatus,
+  note?: string,
+): Promise<ManualSummary> {
+  return request<ManualSummary>(`/api/manuals/${encodeURIComponent(manualId)}/status`, {
+    method: "POST",
+    body: JSON.stringify({ status, ...(note ? { note } : {}) }),
+  });
+}
+
+export async function listRevisions(manualId: string): Promise<Revision[]> {
+  return request<Revision[]>(`/api/manuals/${encodeURIComponent(manualId)}/revisions`);
+}
+
+export async function restoreRevision(manualId: string, revision: number): Promise<ManualSummary> {
+  return request<ManualSummary>(
+    `/api/manuals/${encodeURIComponent(manualId)}/revisions/${revision}/restore`,
+    { method: "POST" },
+  );
+}
+
+export async function getMyChecks(manualId: string): Promise<string[]> {
+  return request<string[]>(`/api/manuals/${encodeURIComponent(manualId)}/checks`);
+}
+
+export async function putCheck(manualId: string, stepId: string, checked: boolean): Promise<string[]> {
+  return request<string[]>(`/api/manuals/${encodeURIComponent(manualId)}/checks`, {
+    method: "PUT",
+    body: JSON.stringify({ step_id: stepId, checked }),
+  });
+}
+
+export async function createEditProposal(
+  manualId: string,
+  body: { target_id: string; instruction: string; mode: "ai" | "manual"; after?: Record<string, unknown> },
+): Promise<EditProposal> {
+  return request<EditProposal>(`/api/manuals/${encodeURIComponent(manualId)}/edit-proposals`, {
+    method: "POST",
+    body: JSON.stringify({ target_kind: "step", ...body }),
+  });
+}
+
+export async function listEditProposals(manualId: string): Promise<EditProposal[]> {
+  return request<EditProposal[]>(`/api/manuals/${encodeURIComponent(manualId)}/edit-proposals`);
+}
+
+export async function applyEditProposal(id: string): Promise<EditProposal> {
+  return request<EditProposal>(`/api/edit-proposals/${encodeURIComponent(id)}/apply`, { method: "POST" });
+}
+
+export async function rejectEditProposal(id: string): Promise<EditProposal> {
+  return request<EditProposal>(`/api/edit-proposals/${encodeURIComponent(id)}/reject`, { method: "POST" });
+}
+
+export async function login(email: string, password: string): Promise<Me> {
+  const r = await request<{ token: string; me: Me }>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  setSession(r.token, r.me);
+  return r.me;
+}
+
+export async function signup(body: {
+  company_name: string;
+  display_name: string;
+  email: string;
+  password: string;
+}): Promise<Me> {
+  const r = await request<{ token: string; me: Me }>("/api/auth/signup", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  setSession(r.token, r.me);
+  return r.me;
+}
+
+export async function logout(): Promise<void> {
+  try {
+    await request<void>("/api/auth/logout", { method: "POST" });
+  } catch {
+    /* 失効済みでも手元は消す */
+  }
+  setSession(null);
+}
+
+export async function getMe(): Promise<Me | null> {
+  if (!getToken()) return null;
+  try {
+    const me = await request<Me>("/api/auth/me");
+    setSession(getToken(), me);
+    return me;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) setSession(null);
+    return null;
+  }
+}
+
+export async function listMembers(): Promise<Me[]> {
+  return request<Me[]>("/api/auth/members");
+}
+
+export async function addMember(body: {
+  display_name: string;
+  email: string;
+  role: Me["role"];
+  password: string;
+}): Promise<Me> {
+  return request<Me>("/api/auth/members", { method: "POST", body: JSON.stringify(body) });
 }

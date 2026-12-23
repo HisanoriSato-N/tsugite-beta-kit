@@ -8,7 +8,8 @@
   --heading: #2c3e50;
   --safety: #d9534f;
   --marker: #ff0000;
-  --link: #0066cc;
+  --link: #0052a3;
+  --brand-orange: #ff6a13;
 }
 
 @layer base {
@@ -56,12 +57,19 @@
     @apply inline-flex items-center rounded bg-safety px-2 py-0.5 text-xs font-bold text-white;
   }
 
+  /* 手袋のままでも押せる大きさ（①：高さ56px以上）。
+     安全オレンジの地に黒い文字（7.3:1。白い文字だと 2.9:1 で屋外では読めない） */
   .btn-primary {
-    @apply inline-flex items-center justify-center rounded-md bg-opbox-bar px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-[56px] items-center justify-center gap-2 rounded-xl bg-brand-orange px-6 py-3 text-base font-black text-black shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-heading shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-[56px] items-center justify-center gap-2 rounded-xl border-2 border-brand-ink bg-white px-6 py-3 text-base font-bold text-brand-ink shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  /* 大きい入力欄（検索など） */
+  .input-lg {
+    @apply min-h-[56px] w-full rounded-xl border-2 border-brand-ink bg-white px-4 py-3 text-base focus:border-brand-orange focus:outline-none;
   }
 
   .card {
