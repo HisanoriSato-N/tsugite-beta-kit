@@ -1,5 +1,8 @@
 # LogiManual worker dependencies (Python 3.11)
 faster-whisper==1.0.3
+# faster-whisper 1.0.3 は requests を使うのに依存に書いていない（新しい huggingface-hub は requests を連れてこない）。
+# 無いと文字起こしが黙って飛ばされるため、明示して入れる（β配布キット v0.2）。
+requests>=2.31
 # paddleocr は外した（β配布キット）。本体の paddlepaddle が無く、元から Tesseract に
 # 自動で切り替わって動いていたため。OCR_ENGINE=tesseract で同じ動きになる。
 pytesseract==0.3.13

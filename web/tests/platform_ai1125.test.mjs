@@ -111,9 +111,9 @@ test("P9 ロゴ：ヘッダーは日の丸のマーク＋TSUGITE（仮の「T」
     assert.ok(existsSync(join(WEB, f)), f);
   }
   assert.match(read("app/icon.svg"), /fill="#ed272d"/);
-  // OGP 画像の URL は本番の公開ドメインを基準にする（保護された個別 URL を指さない）
+  // OGP 画像の URL の基準：β配布キットは手元のパソコンで動かすので、既定は localhost（NEXT_PUBLIC_SITE_URL で変えられる）
   assert.match(layout, /metadataBase: new URL\(SITE_URL\)/);
-  assert.match(layout, /"https:\/\/logi-management\.vercel\.app"/);
+  assert.match(layout, /NEXT_PUBLIC_SITE_URL \?\? "http:\/\/localhost:3000"/);
 });
 
 test("P10 案5のトップ：写真・業種の入口6つ・声でも探せる検索欄（JS なしでも /manuals?q= へ）", () => {

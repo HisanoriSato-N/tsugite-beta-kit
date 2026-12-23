@@ -1,4 +1,4 @@
-# β配布キット: 依存の版を固定（2026-12-22 に linux/arm64・linux/amd64 の両方で解決を確認）
+# β配布キット: 依存の版を固定（2026-12-23 に linux/arm64・linux/amd64 の両方で解決を確認。v0.2 で requests を追加）
 # pip install -r requirements.txt -c constraints.txt で使う
 annotated-types==0.8.0
 anthropic==0.40.0
@@ -10,6 +10,7 @@ botocore==1.35.99
 brotli==1.2.1
 certifi==2026.11.20
 cffi==2.1.1
+charset-normalizer==3.5.3
 click==8.5.1
 cssselect2==0.10.1
 ctranslate2==4.9.4
@@ -52,6 +53,7 @@ python-dateutil==2.9.0.post0
 pyyaml==6.0.2
 qrcode==7.4.2
 redis==5.2.0
+requests==2.34.2
 rq==2.0.0
 s3transfer==0.10.4
 six==1.17.0
