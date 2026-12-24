@@ -14,6 +14,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
+from ..claude_call import create_message
 from ..config import settings
 
 try:  # anthropic is a hard dep at runtime but guard for import-time safety
@@ -416,12 +417,12 @@ def _structure_single(
     # 32000 keeps long manuals from truncating mid-tool-input (the schema is
     # large) while staying well under the 128K output cap and the SDK's
     # non-streaming timeout guard, so this remains a safe non-streaming call.
-    response = client.messages.create(
+    response = create_message(
+        client,
         model=model,
         max_tokens=32000,
         system=system,
-        tools=[emit_tool],
-        tool_choice={"type": "tool", "name": "emit_manual"},
+        tool=emit_tool,
         messages=[{"role": "user", "content": _build_content(transcript, frames)}],
     )
 

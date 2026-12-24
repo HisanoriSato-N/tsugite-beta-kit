@@ -6,7 +6,7 @@ worker / api / web / domain が齟齬なく結合するための共有契約。*
 `.env.example` を参照。主要なもの:
 `DATABASE_URL`, `REDIS_URL`, `RQ_QUEUE_NAME=logimanual`,
 `STORAGE_BACKEND(local|s3)`, `LOCAL_STORAGE_DIR=/storage`, `S3_*`,
-`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL=claude-opus-4-8`,
+`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL=latest`,
 `WHISPER_MODEL`, `OCR_ENGINE(paddle|tesseract)`,
 `MAX_UPLOAD_BYTES`, `UPLOAD_CHUNK_BYTES`,
 `API_BASE_URL`, `NEXT_PUBLIC_API_BASE_URL`, `CORS_ALLOW_ORIGINS`.

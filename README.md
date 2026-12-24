@@ -70,7 +70,7 @@ flowchart LR
 
 - **web**: アップロード UI・進捗・閲覧・編集・エクスポート。
 - **api**: アップロード受付／ジョブ作成／SSE 進捗／マニュアル取得・編集・エクスポート。worker を import せず RQ にジョブ名文字列でエンキュー。
-- **worker**: FFmpeg / faster-whisper / claude-opus-4-8 / Tesseract / Pillow / WeasyPrint を駆動する 8 ステージパイプライン。文書（PDF・Word・Excel・PowerPoint）の取り込みも行う。
+- **worker**: FFmpeg / faster-whisper / claude-opus-5-6 / Tesseract / Pillow / WeasyPrint を駆動する 8 ステージパイプライン。文書（PDF・Word・Excel・PowerPoint）の取り込みも行う。
 - **db / redis / storage**: 状態・キュー・成果物。
 
 詳細は `docs/ARCHITECTURE.md`、実例の流れは `docs/PIPELINE.md`、結合契約は `docs/CONVENTIONS.md` を参照。

@@ -16,7 +16,7 @@ The API enqueues a job onto the RQ queue `RQ_QUEUE_NAME` (default `logimanual`).
 | `queued`      | —     | enqueued by the API |
 | `extracting`  | 1     | `ffprobe` → duration/size; scene-cut + grid keyframe candidates; per candidate, scan ±0.5s and keep the **sharpest** frame (Laplacian variance) |
 | `transcribing`| 2     | faster-whisper → `[{start,end,text}]` (graceful skip if unavailable) |
-| `structuring` | 3     | Anthropic Messages API (`claude-opus-4-8`) consumes transcript + frame thumbnails (base64 image blocks) → manual JSON; auto-detects `screen` vs `fieldwork` |
+| `structuring` | 3     | Anthropic Messages API (`claude-opus-5-6`) consumes transcript + frame thumbnails (base64 image blocks) → manual JSON; auto-detects `screen` vs `fieldwork` |
 | `annotating`  | 4–5   | PaddleOCR (→ pytesseract fallback) grounds each `annotation_target` to a bbox; Pillow draws numbered circle markers, danger overlays, PII masks |
 | `verifying`   | 6     | vision-LLM re-checks each annotated image (marker ≤30px of target, not covering text, order matches); up to 3 rounds (min 2); appended to `verification_log.txt` |
 | `rendering`   | 7–8   | Jinja2 → Markdown + standalone HTML; WeasyPrint → PDF; written to `outputs/{manual_id}/` |
@@ -60,7 +60,7 @@ The worker container runs `rq worker --url $REDIS_URL ${RQ_QUEUE_NAME}`.
 
 Env-driven (`.env`): `DATABASE_URL`, `REDIS_URL`, `RQ_QUEUE_NAME`,
 `STORAGE_BACKEND`, `LOCAL_STORAGE_DIR`, `S3_*`, `ANTHROPIC_API_KEY`,
-`ANTHROPIC_MODEL` (`claude-opus-4-8`), `WHISPER_MODEL`, `OCR_ENGINE`
+`ANTHROPIC_MODEL` (`claude-opus-5-6`), `WHISPER_MODEL`, `OCR_ENGINE`
 (`paddle|tesseract`). See repo-root `.env.example`.
 
 ## Build & run

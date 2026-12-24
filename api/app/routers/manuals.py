@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from ..claude_call import create_message, model_label
 from .. import platform_core as pc
 from ..auth import (
     can_edit_manual,
@@ -569,16 +570,16 @@ def _analysis_generate_kaizen(manual: Manual, step_times: list[dict], total_cycl
     )
     try:
         client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-        response = client.messages.create(
+        response = create_message(
+            client,
             model=settings.ANTHROPIC_MODEL,
-            max_tokens=4096,
+            max_tokens=12000,
             system=system,
-            tools=[{
+            tool={
                 "name": "emit_kaizen",
                 "description": "作業の時短改善提案（ECRS）を出力する",
                 "input_schema": _analysis_kaizen_schema(),
-            }],
-            tool_choice={"type": "tool", "name": "emit_kaizen"},
+            },
             messages=[{"role": "user", "content": "\n".join(lines)}],
         )
     except Exception:  # noqa: BLE001 - suggestions degrade gracefully
@@ -759,7 +760,7 @@ def get_manual_analysis(
         "expected_savings_sec_total": savings_total,
         "expected_cycle_after_sec": after,
         "expected_savings_cost_jpy": _cost_jpy(savings_total, rate) if savings_total else None,
-        "generated_by": settings.ANTHROPIC_MODEL if suggestions else None,
+        "generated_by": model_label(settings.ANTHROPIC_MODEL) if suggestions else None,
     }
 
     # Cache the artifact (best-effort; never fail the request on a write error).
@@ -1031,12 +1032,12 @@ def _translate_manual(manual: Manual, lang: str, analysis: dict | None = None) -
     )
     source_json = json.dumps(payload, ensure_ascii=False)
     try:
-        response = client.messages.create(
+        response = create_message(
+            client,
             model=settings.ANTHROPIC_MODEL,
-            max_tokens=8192,
+            max_tokens=24000,
             system=system,
-            tools=[emit_tool],
-            tool_choice={"type": "tool", "name": "emit_translation"},
+            tool=emit_tool,
             messages=[
                 {
                     "role": "user",

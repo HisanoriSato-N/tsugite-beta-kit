@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..claude_call import create_message
 from .. import platform_core as pc
 from ..auth import require_user
 from ..config import settings
@@ -172,12 +173,12 @@ def ai_propose_step(manual_title: str, step: dict, context: dict, instruction: s
         "instruction": instruction,
     }
     try:
-        resp = client.messages.create(
+        resp = create_message(
+            client,
             model=chat_edit_model(),
-            max_tokens=2048,
+            max_tokens=8000,
             system=system,
-            tools=[{"name": "emit_step_edit", "description": "直したあとの手順", "input_schema": _EMIT_SCHEMA}],
-            tool_choice={"type": "tool", "name": "emit_step_edit"},
+            tool={"name": "emit_step_edit", "description": "直したあとの手順", "input_schema": _EMIT_SCHEMA},
             messages=[{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
         )
     except Exception as exc:  # noqa: BLE001

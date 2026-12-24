@@ -16,6 +16,7 @@ from typing import Dict, List, Optional
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from ..claude_call import model_label
 from ..config import settings
 from .. import storage as storagemod
 from .i18n import LABELS_JA, labels_for
@@ -145,7 +146,7 @@ def _context(inputs: RenderInputs) -> Dict:
         "sections": inputs.sections,
         "glossary": inputs.glossary,
         "date": _today(),
-        "model_id": settings.anthropic_model,
+        "model_id": model_label(settings.anthropic_model),
         "manual_url": inputs.manual_url,
         "qr_data_uri": inputs.qr_data_uri,
         "analysis": inputs.analysis,

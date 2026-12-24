@@ -47,7 +47,7 @@ class Settings:
 
     # --- LLM (Anthropic) ---
     anthropic_api_key: str = field(default_factory=lambda: _env("ANTHROPIC_API_KEY", ""))
-    anthropic_model: str = field(default_factory=lambda: _env("ANTHROPIC_MODEL", "claude-opus-4-8"))
+    anthropic_model: str = field(default_factory=lambda: _env("ANTHROPIC_MODEL", "latest"))
 
     # --- ASR / OCR ---
     # Default to a CPU-safe model: the worker runs on CPU (Railway, no GPU), and

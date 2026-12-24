@@ -2,7 +2,7 @@
 
 作業動画を視覚化マニュアル化する LogiManual の **物流業界特化パック**。
 worker の構造化ステージ（`worker/logimanual/stages/structure.py`）が
-`from domain.loader import ...` で読み込み、LLM（`claude-opus-4-8`）の
+`from domain.loader import ...` で読み込み、LLM（`claude-opus-5-6`）の
 プロンプト・テンプレート・安全/用語データを供給する。
 
 注釈方式は **番号マーカー（❶❷❸ の丸数字）**。赤枠は使わない。

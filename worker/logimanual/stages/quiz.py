@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 from typing import Dict, List, Optional
 
+from ..claude_call import create_message
 from ..config import settings
 
 try:  # anthropic is a hard dep at runtime but guard for import-time safety
@@ -191,12 +192,12 @@ def generate_quiz(
         "input_schema": _quiz_schema(),
     }
     summary = _summarize_manual(structured_manual_or_sections)
-    response = client.messages.create(
+    response = create_message(
+        client,
         model=model,
-        max_tokens=4096,
+        max_tokens=12000,
         system=_QUIZ_INSTRUCTION,
-        tools=[emit_tool],
-        tool_choice={"type": "tool", "name": "emit_quiz"},
+        tool=emit_tool,
         messages=[
             {
                 "role": "user",
