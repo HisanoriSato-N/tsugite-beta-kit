@@ -631,7 +631,7 @@ def _place_pointers(elements: List[Dict], location) -> List[Dict]:
     if location is not None and location.image_no is None:
         out.append(
             {"type": "callout", "text": "参考画像（この作業の場面は写っていません）",
-             "position": "center", "color": [90, 90, 90]}
+             "position": "bottom_center", "color": [90, 90, 90]}
         )
     return out
 
