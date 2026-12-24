@@ -60,13 +60,13 @@ def test_exports_show_only_given_gaps_and_escape_text():
 
 
 # ---- AI補足の印 ----
-@pytest.mark.parametrize("basis,want", [
-    ("speech", "指を切ります"), ("screen", "指を切ります"),
-    ("general", "〔AI補足〕指を切ります"), (None, "〔AI補足〕指を切ります"),
-])
-def test_general_safety_notes_are_marked(basis, want):
-    m = _manual([{"step_no": "1", "safety_warning": "⚠ 危険: 指を切ります", "safety_basis": basis}])
-    assert m.sections[0]["steps"][0]["safety_warning"] == want
+def test_general_safety_notes_are_marked():
+    for basis, want in [
+        ("speech", "指を切ります"), ("screen", "指を切ります"),
+        ("general", "〔AI補足〕指を切ります"), (None, "〔AI補足〕指を切ります"),
+    ]:
+        m = _manual([{"step_no": "1", "safety_warning": "⚠ 危険: 指を切ります", "safety_basis": basis}])
+        assert m.sections[0]["steps"][0]["safety_warning"] == want, basis
 
 
 def test_mark_is_not_doubled_and_empty_stays_none():
@@ -95,14 +95,14 @@ class _Whisper:
         return iter([types.SimpleNamespace(start=0, end=1, text="a")]), info
 
 
-@pytest.mark.parametrize("lang,prob,calls,used", [
-    ("nl", 0.97, [None], "nl"), ("ja", 0.4, [None], "ja"), ("en", 0.3, [None, "ja"], "ja"),
-])
-def test_language_is_detected_but_unsure_means_japanese(monkeypatch, lang, prob, calls, used):
-    w = _Whisper(lang, prob)
-    monkeypatch.setattr(transcribe, "_get_model", lambda _n: w)
-    segs = transcribe.transcribe("x")
-    assert w.calls == calls and transcribe.spoken_language(segs) == used
+def test_language_is_detected_but_unsure_means_japanese(monkeypatch):
+    for lang, prob, calls, used in [
+        ("nl", 0.97, [None], "nl"), ("ja", 0.4, [None], "ja"), ("en", 0.3, [None, "ja"], "ja"),
+    ]:
+        w = _Whisper(lang, prob)
+        monkeypatch.setattr(transcribe, "_get_model", lambda _n, w=w: w)
+        segs = transcribe.transcribe("x")
+        assert w.calls == calls and transcribe.spoken_language(segs) == used, lang
 
 
 def test_language_can_be_fixed(monkeypatch):
