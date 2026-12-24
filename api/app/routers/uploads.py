@@ -13,6 +13,9 @@ The upload_id encodes the video_id so chunk/complete need no extra lookup
 table: ``upload_id = "up_" + video_id_hex``. Parts are staged on the local
 filesystem keyed by upload_id and streamed into storage on completion, so
 multi-GB sources never sit fully in memory.
+
+ログイン必須化：4つの入口とも、ログインした作る人（と管理者）だけ。
+アップロードは始めた会社の人だけが続けられる（会社の判定はサーバー側。ownership.py）。
 """
 from __future__ import annotations
 
@@ -22,8 +25,10 @@ import uuid
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
+from .. import ownership
+from ..auth import require_role
 from ..config import settings
-from ..db import Project, Video, get_db
+from ..db import AppUser, Project, Video, get_db
 from ..schemas import (
     ChunkResponse,
     PresignPartResponse,
@@ -52,12 +57,24 @@ def _video_id_from_upload(upload_id: str) -> uuid.UUID:
         raise HTTPException(status_code=400, detail="Malformed upload_id")
 
 
+def _owned_video(db: Session, upload_id: str, user: AppUser) -> Video:
+    """upload_id の動画を、同じ会社のものだけ返す（他社・会社の印の無いものは 404）。"""
+    video = db.get(Video, _video_id_from_upload(upload_id))
+    if video is None or not ownership.same_tenant(ownership.tenant_of_video(db, video), user):
+        raise HTTPException(status_code=404, detail="upload not found")
+    return video
+
+
 def _ext_of(filename: str) -> str:
     return (os.path.splitext(filename)[1] or ".mp4").lstrip(".").lower()
 
 
 @router.post("/init", response_model=UploadInitResponse)
-def init_upload(body: UploadInitRequest, db: Session = Depends(get_db)) -> UploadInitResponse:
+def init_upload(
+    body: UploadInitRequest,
+    db: Session = Depends(get_db),
+    user: AppUser = Depends(require_role("editor")),
+) -> UploadInitResponse:
     if body.size_bytes > settings.MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=413,
@@ -67,10 +84,11 @@ def init_upload(body: UploadInitRequest, db: Session = Depends(get_db)) -> Uploa
     # Resolve or create a project.
     if body.project_id is not None:
         project = db.get(Project, body.project_id)
-        if project is None:
+        # 自分の会社のプロジェクトだけ使える（他社・会社の印の無いものは 404）
+        if project is None or not ownership.same_tenant(ownership.tenant_of_project(project), user):
             raise HTTPException(status_code=404, detail="project not found")
     else:
-        project = Project(name=f"Project for {body.filename}")
+        project = Project(name=ownership.project_name_for(user.tenant_id, body.filename))
         db.add(project)
         db.flush()  # populate project.id
 
@@ -114,11 +132,9 @@ def presign_part(
     s3_upload_id: str = Query(...),
     part_number: int = Query(..., ge=1),
     db: Session = Depends(get_db),
+    user: AppUser = Depends(require_role("editor")),
 ) -> PresignPartResponse:
-    video_id = _video_id_from_upload(upload_id)
-    video = db.get(Video, video_id)
-    if video is None:
-        raise HTTPException(status_code=404, detail="upload not found")
+    video = _owned_video(db, upload_id, user)
     if video.status != "uploading":
         raise HTTPException(
             status_code=409, detail=f"upload not in progress (status={video.status})"
@@ -137,11 +153,9 @@ async def put_chunk(
     request: Request,
     index: int = Query(..., ge=0),
     db: Session = Depends(get_db),
+    user: AppUser = Depends(require_role("editor")),
 ) -> ChunkResponse:
-    video_id = _video_id_from_upload(upload_id)
-    video = db.get(Video, video_id)
-    if video is None:
-        raise HTTPException(status_code=404, detail="upload not found")
+    video = _owned_video(db, upload_id, user)
     if video.status != "uploading":
         raise HTTPException(status_code=409, detail=f"upload not in progress (status={video.status})")
 
@@ -169,11 +183,9 @@ def complete_upload(
     upload_id: str,
     body: UploadCompleteRequest | None = Body(default=None),
     db: Session = Depends(get_db),
+    user: AppUser = Depends(require_role("editor")),
 ) -> UploadCompleteResponse:
-    video_id = _video_id_from_upload(upload_id)
-    video = db.get(Video, video_id)
-    if video is None:
-        raise HTTPException(status_code=404, detail="upload not found")
+    video = _owned_video(db, upload_id, user)
 
     key = video.storage_key or video_source_key(str(video.id), _ext_of(video.filename))
     storage = get_storage()

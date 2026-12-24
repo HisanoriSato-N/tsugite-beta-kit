@@ -28,7 +28,7 @@ const config: Config = {
         marker: "#FF0000",
         // リンク（②：白地で 7:1 以上になる濃さ。旧 #0066CC は 5.6:1）
         link: "#0052A3",
-        // ブランド（案5）：安全オレンジはボタン・強調。赤はマークだけ（BrandMark）
+        // ブランド：安全オレンジはボタン・強調。赤はマークだけ（BrandMark）
         brand: {
           orange: "#FF6A13",
           "orange-soft": "#FFE3D1",

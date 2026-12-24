@@ -11,13 +11,14 @@ ENV PYTHONUNBUFFERED=1 \
 #  - tesseract + jpn : OCR fallback
 #  - libGL/glib       : opencv-python-headless runtime
 #  - pango/cairo/gdk-pixbuf + fonts : WeasyPrint PDF (CJK via Noto Sans CJK JP)
+#    fonts-noto-core : 翻訳 PDF のタイ・ミャンマー・クメール・シンハラ・ヒンディー・ネパール・ベンガル文字
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ffmpeg \
         tesseract-ocr tesseract-ocr-jpn tesseract-ocr-jpn-vert \
         libgl1 libglib2.0-0 \
         libpango-1.0-0 libpangocairo-1.0-0 libcairo2 libgdk-pixbuf-2.0-0 \
         libffi-dev shared-mime-info \
-        fonts-noto-cjk fonts-noto-cjk-extra \
+        fonts-noto-cjk fonts-noto-cjk-extra fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

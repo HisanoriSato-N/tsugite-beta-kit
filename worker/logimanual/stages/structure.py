@@ -4,7 +4,7 @@ Uses the Anthropic Messages API (model from env) with the transcript as text and
 frame thumbnails as base64 image blocks. Returns a manual dict whose shape maps
 1:1 onto manual_sections / manual_steps / annotations columns.
 
-Prompts/templates load from /home/user/logi-management/domain via
+Prompts/templates load from the repository's domain/ folder via
 ``from domain.loader import ...`` when available, with a safe inline fallback.
 """
 from __future__ import annotations

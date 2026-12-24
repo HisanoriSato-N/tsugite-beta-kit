@@ -1,4 +1,9 @@
-"""Job creation, status, and SSE progress endpoints."""
+"""Job creation, status, and SSE progress endpoints.
+
+ログイン必須化：作成・やり直しは作る人（と管理者）だけ。状態・エラー・進み具合は
+ジョブを作った会社の人だけ（他社・会社の無いジョブは 404）。進み具合（EventSource）は
+ヘッダーを付けられないので、?access_token= で受ける（auth._bearer が GET に限り読む）。
+"""
 from __future__ import annotations
 
 import asyncio
@@ -10,8 +15,10 @@ from sqlalchemy.orm import Session
 from sse_starlette.sse import EventSourceResponse
 
 from .. import platform_core as pc
-from ..auth import optional_user
-from ..db import AppUser, Job, Manual, Video, get_db, SessionLocal
+from .. import ownership
+from ..auth import require_role, require_user
+from .. import db as db_mod
+from ..db import AppUser, Job, Manual, Video, get_db
 from ..queue import enqueue_pipeline
 from ..schemas import JobCreate, JobCreateResponse, JobErrorOut, JobOut
 from ..storage import error_report_key, get_storage
@@ -20,6 +27,13 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 # Terminal job states.
 _TERMINAL = {"done", "failed"}
+
+
+def _owned_job(db, job_id: uuid.UUID, user: AppUser) -> Job:
+    job = db.get(Job, job_id)
+    if job is None or not ownership.same_tenant(ownership.tenant_of_job(job), user):
+        raise HTTPException(status_code=404, detail="job not found")
+    return job
 
 
 def _manual_id_for(db, job_id) -> "uuid.UUID | None":
@@ -32,10 +46,11 @@ def _manual_id_for(db, job_id) -> "uuid.UUID | None":
 def create_job(
     body: JobCreate,
     db: Session = Depends(get_db),
-    user: AppUser | None = Depends(optional_user),
+    user: AppUser = Depends(require_role("editor")),
 ) -> JobCreateResponse:
     video = db.get(Video, body.video_id)
-    if video is None:
+    # 自分の会社がアップロードした動画だけ（他社・会社の印の無い動画は 404）
+    if video is None or not ownership.same_tenant(ownership.tenant_of_video(db, video), user):
         raise HTTPException(status_code=404, detail="video not found")
     if video.status != "uploaded":
         raise HTTPException(
@@ -50,8 +65,8 @@ def create_job(
         "folder_process": pc.clean_text(body.folder_process),
         "tags": pc.clean_tags(body.tags or []),
         "worker_name": pc.clean_text(body.worker_name),
-        "tenant_id": str(user.tenant_id) if user is not None else None,
-        "created_by": str(user.id) if user is not None else None,
+        "tenant_id": str(user.tenant_id),
+        "created_by": str(user.id),
     }
     meta = {k: v for k, v in meta.items() if v}
     job = Job(video_id=video.id, status="queued", progress_pct=0, meta_json=meta or None)
@@ -79,23 +94,26 @@ def create_job(
 def retry_job(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
-    user: AppUser | None = Depends(optional_user),
+    user: AppUser = Depends(require_role("editor")),
 ) -> JobCreateResponse:
-    """失敗したジョブを同じ動画・同じ入力でやり直す（新しいジョブを作る）。"""
-    old = db.get(Job, job_id)
-    if old is None:
-        raise HTTPException(status_code=404, detail="job not found")
+    """失敗したジョブを同じ動画・同じ入力でやり直す（新しいジョブを作る。）。
+
+    同じ会社のジョブだけ（会社の無い古いジョブはやり直せない：会社なし・公開のマニュアルが増えないように）。
+    """
+    old = _owned_job(db, job_id, user)
     if old.status != "failed":
         raise HTTPException(status_code=409, detail="やり直せるのは失敗したジョブだけです")
-    tid = (old.meta_json or {}).get("tenant_id")
-    if tid and (user is None or str(user.tenant_id) != tid):
-        raise HTTPException(status_code=404, detail="job not found")
     job = Job(video_id=old.video_id, status="queued", progress_pct=0, meta_json=old.meta_json)
     db.add(job)
     db.commit()
     db.refresh(job)
     try:
-        enqueue_pipeline(str(job.id))
+        if (old.meta_json or {}).get("kind") == "document":
+            from .documents import enqueue_document_import
+
+            enqueue_document_import(str(job.id))
+        else:
+            enqueue_pipeline(str(job.id))
     except Exception as exc:  # noqa: BLE001
         job.status = "failed"
         job.error = f"ジョブの登録に失敗しました（キュー接続不可）: {exc}"[:2000]
@@ -105,27 +123,26 @@ def retry_job(
 
 
 @router.get("/{job_id}", response_model=JobOut)
-def get_job(job_id: uuid.UUID, db: Session = Depends(get_db)) -> JobOut:
-    job = db.get(Job, job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="job not found")
+def get_job(
+    job_id: uuid.UUID, db: Session = Depends(get_db), user: AppUser = Depends(require_user)
+) -> JobOut:
+    job = _owned_job(db, job_id, user)
     out = JobOut.model_validate(job)
     out.manual_id = _manual_id_for(db, job.id)
     return out
 
 
 @router.get("/{job_id}/error", response_model=JobErrorOut)
-def get_job_error(job_id: uuid.UUID, db: Session = Depends(get_db)) -> JobErrorOut:
+def get_job_error(
+    job_id: uuid.UUID, db: Session = Depends(get_db), user: AppUser = Depends(require_user)
+) -> JobErrorOut:
     """Return the failure summary + full diagnostic report for a job.
 
     ``error`` is the concise one-liner (also on JobOut). ``report`` is the full
     copyable text the worker wrote to storage on failure (stage, traceback,
     context), or null if none exists.
     """
-    job = db.get(Job, job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="job not found")
-
+    job = _owned_job(db, job_id, user)
     report = None
     try:
         storage = get_storage()
@@ -140,13 +157,15 @@ def get_job_error(job_id: uuid.UUID, db: Session = Depends(get_db)) -> JobErrorO
 
 
 @router.get("/{job_id}/events")
-async def job_events(job_id: uuid.UUID, request: Request):
+async def job_events(job_id: uuid.UUID, request: Request, user: AppUser = Depends(require_user)):
     """Server-Sent Events stream of job progress.
 
     Polls the jobs row and emits an event whenever status/progress/stage_detail
     changes. Closes the stream once the job reaches a terminal state. Uses its
     own short-lived sessions so it never holds a connection across polls.
     """
+    with db_mod.SessionLocal() as db:  # 流し始める前に、同じ会社のジョブかを確かめる（他社は 404）
+        _owned_job(db, job_id, user)
 
     async def event_generator():
         last_signature = None
@@ -154,7 +173,7 @@ async def job_events(job_id: uuid.UUID, request: Request):
             if await request.is_disconnected():
                 break
 
-            with SessionLocal() as db:
+            with db_mod.SessionLocal() as db:
                 job = db.get(Job, job_id)
                 if job is None:
                     yield {"event": "error", "data": json.dumps({"detail": "job not found"})}

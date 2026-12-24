@@ -18,10 +18,12 @@ from __future__ import annotations
 import uuid
 from datetime import date
 
+from ..auth import require_role
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import tenancy
 from ..db import (
     Activity,
     Center,
@@ -132,9 +134,11 @@ def get_readiness(center_id: uuid.UUID, db: Session = Depends(get_db)) -> Readin
 # サンプル投入
 # --------------------------------------------------------------------------
 def _find_demo_center(db: Session) -> Center | None:
+    """自分の会社のサンプルセンター（他社のサンプルを補ったり消したりしない）。"""
     return db.execute(
         select(Center)
         .where(Center.demo_seed_version.is_not(None))
+        .where(Center.tenant_id == tenancy.require_tenant(db))
         .order_by(Center.created_at)
         .limit(1)
     ).scalars().first()
@@ -279,7 +283,9 @@ def _counts(r: ReadinessOut) -> dict[str, int]:
     }
 
 
-@router.post("/demo-seed", response_model=DemoSeedOut, status_code=201)
+# 見本データを入れるのは管理者だけ（main.py の require_manager に加えて）
+@router.post("/demo-seed", response_model=DemoSeedOut, status_code=201,
+             dependencies=[Depends(require_role("admin"))])
 def demo_seed(
     response: Response,
     body: DemoSeedIn | None = None,
@@ -306,6 +312,7 @@ def demo_seed(
             hourly_rate_jpy=ds.center["hourly_rate_jpy"],
             layout_json=ds.center["layout_json"],
             demo_seed_version=demo_engine.SEED_VERSION,
+            tenant_id=tenancy.require_tenant(db),  # 自分の会社の中だけに作る
         )
         db.add(center)
         db.flush()

@@ -1,4 +1,4 @@
-# β配布キット: 依存の版を固定（2026-12-23 に linux/arm64・linux/amd64 の両方で解決を確認。v0.2 で requests を追加）
+# β配布キット: 依存の版を固定（2026-12-24 に linux/arm64・linux/amd64 の両方で解決を確認。v0.3 で文書の取り込みの部品を追加）
 # pip install -r requirements.txt -c constraints.txt で使う
 annotated-types==0.8.0
 anthropic==0.40.0
@@ -15,6 +15,7 @@ click==8.5.1
 cssselect2==0.10.1
 ctranslate2==4.9.4
 distro==1.9.0
+et-xmlfile==2.0.0
 faster-whisper==1.0.3
 filelock==4.7.0
 flatbuffers==26.12.11
@@ -33,11 +34,13 @@ idna==3.22
 jinja2==3.1.4
 jiter==0.21.0
 jmespath==1.1.0
+lxml==6.2.1
 markdown==3.7
 markupsafe==3.0.4
 numpy==1.26.4
 onnxruntime==1.32.0
 opencv-python-headless==4.10.0.84
+openpyxl==3.1.5
 packaging==26.4
 pillow==10.4.0
 protobuf==7.37.1
@@ -46,10 +49,13 @@ pycparser==3.12
 pydantic==2.14.4
 pydantic-core==2.50.5
 pydyf==0.10.0
+pypdfium2==5.16.0
 pyphen==0.19.0
 pypng==0.20220715.0
 pytesseract==0.3.13
 python-dateutil==2.9.0.post0
+python-docx==1.2.0
+python-pptx==1.0.2
 pyyaml==6.0.2
 qrcode==7.4.2
 redis==5.2.0
@@ -68,4 +74,5 @@ typing-inspection==0.4.5
 urllib3==2.8.1
 weasyprint==62.3
 webencodings==0.6.1
+xlsxwriter==3.3.7
 zopfli==0.4.3

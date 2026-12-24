@@ -267,6 +267,11 @@ export default function WorkAnalysis({ analysis }: WorkAnalysisProps) {
             ※ 提案はAIによる自動生成です。安全・品質への影響を現場責任者が確認したうえで採用してください。
           </p>
         </div>
+      ) : analysis.suggestions_status === "not_allowed" ? (
+        // ログイン必須化：AI を使えない人（共有ページの閲覧者・他社）には、サーバーの設定の話を出さない
+        <p className="no-print mt-6 text-sm text-slate-500" data-testid="analysis-no-suggestions">
+          改善提案はまだありません。
+        </p>
       ) : (
         analysis.suggestions_status === "llm_unavailable" && (
           <div className="no-print mt-6 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">

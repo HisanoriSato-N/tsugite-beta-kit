@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import CreateManualButton from "@/components/CreateManualButton";
 import TopSearch from "@/components/TopSearch";
 import { INDUSTRIES } from "@/lib/industries";
 
@@ -16,7 +17,7 @@ const strengths: { no: string; icon: string; title: string; lead: string; points
     points: [
       "手順ごとの写真と動画（その場面へすぐ飛べる）",
       "★急所・⚠注意を自動で目立たせる",
-      "字幕と9言語（技能実習生・外国人スタッフにも）",
+      "字幕と日本語＋20言語（技能実習生・外国人スタッフにも）",
       "手順ごとのQRを印刷してラミネート、現場に貼れる",
     ],
     href: "/upload",
@@ -79,9 +80,9 @@ export default function HomePage() {
             <TopSearch />
             <p className="mt-2 text-xs text-slate-700">🎤 を押すと声でも探せます（対応ブラウザのみ）。</p>
             <div className="mt-4 grid grid-cols-1 gap-3 sm:flex sm:flex-wrap">
-              <Link href="/upload" className="btn-primary text-lg no-underline">
+              <CreateManualButton className="btn-primary text-lg no-underline">
                 🎥 撮ってマニュアルを作る
-              </Link>
+              </CreateManualButton>
               <Link href="/manuals" className="btn-secondary text-lg no-underline">
                 📚 マニュアル一覧を見る
               </Link>

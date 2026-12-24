@@ -25,6 +25,11 @@ if [ "${1:-}" != "--after" ]; then
     if grep -Eq '^ANTHROPIC_API_KEY=sk-ant-[A-Za-z0-9_-]{20,}' .env; then ok "Anthropic の API キーが入っています（中身は表示しません）"; else
       ng "Anthropic の API キーが入っていません" "bash scripts/setup_env.sh を実行し、表示に従ってキーを貼ってください"; fi
   else ng ".env がありません" "bash scripts/setup_env.sh を実行してください"; fi
+  if [ -f .env ]; then
+    if grep -Eq '^TSUGITE_LOCAL_MODE=(1|true|yes|on)' .env; then ok "手元モード（ログインなし）の設定です"; else
+      warn ".env に TSUGITE_LOCAL_MODE=1 がありません（既定でオンになりますが、v0.2 から上げた .env なら1行足してください）"; fi
+    if grep -Eq '^ALLOW_SIGNUP=' .env; then warn ".env の ALLOW_SIGNUP は v0.3 では使いません（残っていても動きます）"; fi
+  fi
   echo "[3] パソコンの性能の目安"
   if [ "$(uname)" = "Darwin" ]; then MEM=$(( $(sysctl -n hw.memsize) / 1073741824 )); else MEM=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1048576 )); fi
   FREE=$(df -Pk . | awk 'NR==2{print int($4/1048576)}')
@@ -50,6 +55,7 @@ else
     if [ "$st" = "running" ]; then ok "$s が動いています"; else ng "$s が動いていません（状態: ${st:-なし}）" "docker compose logs $s で原因を確認してください"; fi
   done
   if curl -fsS "http://localhost:${API_PORT}/healthz" >/dev/null 2>&1; then ok "API が応答します（http://localhost:${API_PORT}/healthz）"; else ng "API が応答しません" "1〜2分待って、もう一度 bash scripts/check.sh --after"; fi
+  if curl -fsS "http://localhost:${API_PORT}/api/auth/me" 2>/dev/null | grep -q '"local_mode":true'; then ok "手元モード（ログインなし）で動いています"; else ng "手元モードになっていません" ".env の TSUGITE_LOCAL_MODE=1 を確かめて、docker compose up -d --build で作り直してください"; fi
   code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${WEB_PORT}/" || true)
   if [ "$code" = "200" ]; then ok "画面が開けます（http://localhost:${WEB_PORT}）"; else ng "画面が開けません（HTTP ${code}）" "docker compose logs web で原因を確認してください"; fi
 fi

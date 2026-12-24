@@ -35,3 +35,9 @@ annotated/
 
 # β配布キットの見本動画は含める
 !sample/*.mp4
+
+# 文書から作る試験の見本は含める
+!worker/examples/docs/*.pdf
+
+# v0.2 から上げるときの控え（マニュアルの中身が入る）は入れない
+tsugite_backup.sql

@@ -3,13 +3,21 @@
 import type { JobStatus } from "@/lib/types";
 
 /** 表示する処理ステージ（queued / done / failed は内部状態として扱う）。 */
-const STAGES: { key: JobStatus; label: string }[] = [
+const VIDEO_STAGES: { key: JobStatus; label: string }[] = [
   { key: "extracting", label: "抽出" },
   { key: "transcribing", label: "文字起こし" },
   { key: "structuring", label: "構成" },
   { key: "annotating", label: "注釈" },
   { key: "verifying", label: "検証" },
   { key: "rendering", label: "生成" },
+];
+
+/** 文書（PDF・Word・Excel・PowerPoint）から作るときの段。文字起こし・検証は無い。 */
+const DOC_STAGES: { key: JobStatus; label: string }[] = [
+  { key: "extracting", label: "読み取り" },
+  { key: "structuring", label: "手順に分ける" },
+  { key: "annotating", label: "図を付ける" },
+  { key: "rendering", label: "仕上げ" },
 ];
 
 const ORDER: JobStatus[] = [
@@ -30,7 +38,13 @@ function rank(status: JobStatus): number {
 
 /** 失敗時の停止ステージを progress_pct から推定する（worker は各ステージ開始時に
  *  pct をコミットするので、失敗時の pct は停止ステージを一意に示す）。 */
-function stageFromPct(pct: number): JobStatus {
+function stageFromPct(pct: number, kind: "video" | "document" = "video"): JobStatus {
+  if (kind === "document") {
+    if (pct >= 90) return "rendering";
+    if (pct >= 65) return "annotating";
+    if (pct >= 45) return "structuring";
+    return "extracting";
+  }
   if (pct >= 90) return "rendering";
   if (pct >= 80) return "verifying";
   if (pct >= 60) return "annotating";
@@ -43,12 +57,15 @@ interface StageStepperProps {
   status: JobStatus;
   /** 失敗時の進捗（%）。停止ステージの赤マーク表示に使う。 */
   progressPct?: number;
+  /** 文書から作るときは段の名前と数が変わる */
+  kind?: "video" | "document";
 }
 
-export default function StageStepper({ status, progressPct = 0 }: StageStepperProps) {
+export default function StageStepper({ status, progressPct = 0, kind = "video" }: StageStepperProps) {
+  const STAGES = kind === "document" ? DOC_STAGES : VIDEO_STAGES;
   const failed = status === "failed";
   // 失敗時は status が "failed" で停止ステージ情報を持たないため pct から推定。
-  const failedRank = failed ? rank(stageFromPct(progressPct)) : -1;
+  const failedRank = failed ? rank(stageFromPct(progressPct, kind)) : -1;
   const current = failed ? failedRank : rank(status);
 
   return (

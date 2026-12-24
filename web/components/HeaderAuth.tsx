@@ -4,9 +4,26 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { cachedMe, getMe } from "@/lib/api";
+import { LOCAL_MODE, LOCAL_NOTICE, LOCAL_SHARED_PC_NOTICE } from "@/lib/localMode";
 import type { Me } from "@/lib/types";
 
 export default function HeaderAuth() {
+  // 手元モード：「ログイン」は出さない。このパソコンの中だけで動いていることだけを見せる
+  if (LOCAL_MODE) {
+    return (
+      <span
+        className="hidden leading-[56px] text-heading sm:inline-block"
+        title={`${LOCAL_NOTICE}${LOCAL_SHARED_PC_NOTICE}`}
+        data-testid="local-mode-badge"
+      >
+        💻 このパソコン
+      </span>
+    );
+  }
+  return <LoginLink />;
+}
+
+function LoginLink() {
   const [me, setMe] = useState<Me | null>(null);
   useEffect(() => {
     setMe(cachedMe<Me>());

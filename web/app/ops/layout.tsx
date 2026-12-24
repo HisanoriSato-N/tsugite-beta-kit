@@ -9,6 +9,7 @@
 import { useState } from "react";
 import { usePathname } from "next/navigation";
 import FeatureBadge from "@/components/ops/FeatureBadge";
+import RequireLogin from "@/components/RequireLogin";
 import OpsEmptyState from "@/components/ops/OpsEmptyState";
 import OpsNav from "@/components/ops/OpsNav";
 import ReadinessList from "@/components/ops/ReadinessList";
@@ -21,9 +22,12 @@ import { centerListView, sampleButtonLabel } from "@/lib/centerList";
 
 export default function OpsLayout({ children }: { children: React.ReactNode }) {
   return (
-    <OpsCenterProvider>
-      <OpsShell>{children}</OpsShell>
-    </OpsCenterProvider>
+    // ログイン必須化：センターの読み込みより前に、ログインを確かめる
+    <RequireLogin>
+      <OpsCenterProvider>
+        <OpsShell>{children}</OpsShell>
+      </OpsCenterProvider>
+    </RequireLogin>
   );
 }
 

@@ -29,6 +29,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import tenancy
 from ..db import (
     Activity,
     Center,
@@ -467,6 +468,8 @@ def put_item(
 @router.delete("/centers/{center_id}/items/{item_code:path}", status_code=204)
 def delete_item(center_id: uuid.UUID, item_code: str, db: Session = Depends(get_db)) -> Response:
     """パラメータだけを消す（出荷実績・在庫は消さない）。無くても 204。"""
+    if not tenancy.in_own_center(db, center_id):  # 他社のセンターは「無いもの」と同じ（何も消さない）
+        return Response(status_code=204)
     row = db.execute(
         select(ForecastItemParams).where(ForecastItemParams.center_id == center_id)
         .where(ForecastItemParams.item_code == clean_code(item_code))
@@ -604,7 +607,7 @@ def create_promo(center_id: uuid.UUID, body: PromoIn, db: Session = Depends(get_
 @router.delete("/promos/{promo_id}", status_code=204)
 def delete_promo(promo_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
     p = db.get(PromoEvent, promo_id)
-    if p is not None:
+    if p is not None and tenancy.in_own_center(db, p.center_id):  # 他社の販促は「無いもの」と同じ
         db.delete(p)
         db.commit()
     return Response(status_code=204)

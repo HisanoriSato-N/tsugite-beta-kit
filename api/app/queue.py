@@ -15,6 +15,7 @@ from .config import settings
 
 PIPELINE_TASK = "logimanual.tasks.run_pipeline"
 TRANSLATE_RENDER_TASK = "logimanual.tasks.render_translated_manual"
+DOC_IMPORT_TASK = "logimanual.tasks.import_document"
 
 
 @lru_cache
@@ -43,14 +44,23 @@ def enqueue_pipeline(job_id: str) -> str:
     return rq_job.id
 
 
+def translate_render_job_id(manual_id: str, lang: str) -> str:
+    """翻訳版の書き出しの RQ のジョブ id。
+
+    「:」を入れない。RQ 2.0 は id の「:」より後ろを捨てて読む（``rq.job.parse_job_id``）ため、
+    ``tr:{manual}:{lang}`` だと worker が「tr」というジョブを探して見つからず、何もせずに捨てていた。
+    """
+    return f"tr-{manual_id}-{lang}"
+
+
 def enqueue_translated_render(manual_id: str, lang: str) -> str:
     """Enqueue a translated export render for (manual_id, lang). Idempotent.
 
-    Reuses a deterministic RQ job id (``tr:{manual}:{lang}``) so repeated
+    Reuses a deterministic RQ job id (``translate_render_job_id``) so repeated
     export requests while a render is queued/running don't pile up duplicate
     jobs — RQ rejects a second enqueue with the same id.
     """
-    rq_id = f"tr:{manual_id}:{lang}"
+    rq_id = translate_render_job_id(manual_id, lang)
     q = get_queue()
     existing = q.fetch_job(rq_id)
     if existing is not None and existing.get_status(refresh=True) in (
@@ -63,5 +73,17 @@ def enqueue_translated_render(manual_id: str, lang: str) -> str:
         job_id=rq_id,
         job_timeout="30m",
         result_ttl=3600,
+    )
+    return rq_job.id
+
+
+def enqueue_document_import(job_id: str) -> str:
+    """文書（PDF・Word・Excel・PowerPoint）からマニュアルを作る worker の仕事を積む。"""
+    rq_job = get_queue().enqueue(
+        DOC_IMPORT_TASK,
+        str(job_id),
+        job_id=str(job_id),
+        job_timeout="1h",
+        result_ttl=86400,
     )
     return rq_job.id

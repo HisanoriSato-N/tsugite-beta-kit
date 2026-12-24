@@ -24,7 +24,9 @@ log = logging.getLogger("logimanual.api.platform")
 
 STATUSES = ("draft", "reviewed", "published")
 STATUS_LABEL_JA = {"draft": "下書き", "reviewed": "確認済み", "published": "公開"}
-STEP_FIELDS = ("title", "description_md", "is_critical", "safety_warning", "op_box_md")
+STEP_FIELDS = (
+    "title", "description_md", "is_critical", "safety_warning", "op_box_md", "youtube_url", "timestamp_sec",
+)
 RERENDER_TASK = "logimanual.tasks.rerender_manual"
 
 
@@ -340,13 +342,22 @@ def bump_revision(db: Session, manual: Manual) -> int:
     return manual.revision
 
 
+def rerender_job_id(manual_id) -> str:
+    """作り直し（PDF・MD・HTML）の RQ のジョブ id。
+
+    「:」を入れない。RQ 2.0 は id の「:」より後ろを捨てて読む（``rq.job.parse_job_id``）ため、
+    ``rr:{manual}`` だと worker が「rr」というジョブを探して見つからず、作り直しをせずに捨てていた。
+    """
+    return f"rr-{manual_id}"
+
+
 def enqueue_rerender(manual_id: uuid.UUID) -> bool:
     """PDF・MD・HTML を今の中身で作り直す（worker）。キューに届かなくても保存は成功扱い。"""
     try:
         from .queue import get_queue
 
         q = get_queue()
-        rq_id = f"rr:{manual_id}"
+        rq_id = rerender_job_id(manual_id)
         existing = q.fetch_job(rq_id)
         if existing is not None and existing.get_status(refresh=True) in (
             "queued", "deferred", "scheduled",

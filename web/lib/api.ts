@@ -2,7 +2,11 @@
 // API ベースは NEXT_PUBLIC_API_BASE_URL（docs/CONVENTIONS.md 準拠）。
 // 数GB動画に対応するためチャンク分割アップロード（init → PUT chunk → complete）を実装。
 
+import { LOCAL_ME, LOCAL_MODE, LOCAL_TOKEN } from "./localMode";
 import { formatApiDetail } from "./apiMessages";
+import { AUTH_REQUIRED_EVENT } from "./authGate";
+import { clearOfflineTenant, pruneOtherTenants } from "./offlineStore";
+export { DOC_ACCEPT, DOC_MAX_BYTES, precheckDocument } from "./docImport";
 import type {
   CaptionsResponse,
   ChunkResponse,
@@ -13,7 +17,14 @@ import type {
   Manual,
   ManualTranslation,
   ManualType,
+  ManualSource,
+  SearchInsights,
+  SourceStepMark,
   ManualVideo,
+  DocImportResponse,
+  QaAnswer,
+  QaLogRow,
+  QaUsage,
   QuizResponse,
   WorkAnalysis,
   Step,
@@ -25,7 +36,7 @@ import type {
 /**
  * API の基点。Vercel のプレビュー（と API_PROXY=1 のローカル）は同じ origin の
  * /api-proxy を通して Next.js の rewrites で API へ中継する（本番 API の CORS は
- * 本番ドメインだけを許可しているため。next.config.js 参照）。
+ * 許可した画面のドメインだけを許すため。next.config.js 参照）。
  */
 export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_PROXY === "1"
@@ -40,6 +51,8 @@ const TOKEN_KEY = "logimanual:token";
 const ME_KEY = "logimanual:me";
 
 export function getToken(): string | null {
+  // 手元モード：ログインは無い。いつも「このパソコンの人」として動く
+  if (LOCAL_MODE) return LOCAL_TOKEN;
   if (typeof window === "undefined") return null;
   try {
     return localStorage.getItem(TOKEN_KEY);
@@ -58,17 +71,21 @@ export function setSession(token: string | null, me?: unknown): void {
   } catch {
     /* noop */
   }
+  // 別の会社でログインしたら、ほかの会社の保存データ（オフライン用）を消す
+  const tenant = (me as { tenant_id?: string } | undefined)?.tenant_id;
+  if (token && tenant) void pruneOtherTenants(tenant);
   window.dispatchEvent(new Event("logimanual:auth"));
 }
 
 export function cachedMe<T>(): T | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined") return LOCAL_MODE ? (LOCAL_ME as T) : null;
   try {
     const raw = localStorage.getItem(ME_KEY);
-    return raw ? (JSON.parse(raw) as T) : null;
+    if (raw) return JSON.parse(raw) as T;
   } catch {
-    return null;
+    /* noop */
   }
+  return LOCAL_MODE ? (LOCAL_ME as T) : null;
 }
 
 function authHeaders(): Record<string, string> {
@@ -85,6 +102,22 @@ export function withToken(url: string): string {
 
 /** チャンクサイズ（既定 8 MiB）。.env の UPLOAD_CHUNK_BYTES と揃える。 */
 export const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+
+/**
+ * API が 401（ログインが要る・ログインが切れた）を返したことを画面に知らせる。
+ * ログインが要るページ（RequireLogin）はこれを受けてログイン画面へ案内する。共有ページには受け手がいない。
+ * 持っているトークンが使えなくなっていたら、この端末から消す（次から「ログインしていない」として扱う）。
+ */
+function notifyAuthRequired(): void {
+  if (typeof window === "undefined") return;
+  // 手元モードでは消すトークンが無い（api が手元モードでないときだけ 401 が来る。RequireLogin が案内する）
+  if (!LOCAL_MODE && getToken()) setSession(null);
+  try {
+    window.dispatchEvent(new CustomEvent(AUTH_REQUIRED_EVENT));
+  } catch {
+    /* noop */
+  }
+}
 
 export class ApiError extends Error {
   status: number;
@@ -119,6 +152,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // detail は文字列のほか、422 では配列になる（そのまま出すと [object Object]）。TP-BH2-02
     // 画面にそのまま出すので「API 404: 」のような技術の頭は付けない（状態コードは status。TP-BH14-03）
     const detail = formatApiDetail((body as { detail?: unknown } | undefined)?.detail, res.statusText);
+    if (res.status === 401) notifyAuthRequired();
     throw new ApiError(res.status, detail, body);
   }
   if (res.status === 204) return undefined as T;
@@ -428,8 +462,9 @@ export function subscribeJob(
   }
 
   try {
+    // EventSource はヘッダーを付けられないので、ログインのトークンを ?access_token= で渡す
     source = new EventSource(
-      `${API_BASE_URL}/api/jobs/${encodeURIComponent(jobId)}/events`,
+      withToken(`${API_BASE_URL}/api/jobs/${encodeURIComponent(jobId)}/events`),
     );
     // The API emits named SSE events ("progress" / "done"), and may also emit
     // default "message" events; listen to all so progress is never missed.
@@ -527,7 +562,8 @@ export async function fetchTranslatedExport(
     } catch {
       /* noop */
     }
-    throw new ApiError(res.status, `export ${res.status}: ${detail}`, detail);
+    // 画面にそのまま出すので「export 401:」のような技術の頭は付けない（まだ訳していない言語の案内など。）
+    throw new ApiError(res.status, formatApiDetail(detail, res.statusText), detail);
   }
   throw new ApiError(504, "翻訳版の生成がタイムアウトしました。時間をおいて再度お試しください。");
 }
@@ -835,7 +871,7 @@ export async function importWms(
   // FormData は Content-Type をブラウザが境界付きで自動設定するため request<T> は使わない。
   const res = await fetch(
     `${API_BASE_URL}/api/ops/centers/${enc(centerId)}/wms-imports${allowDuplicate ? "?allow_duplicate=true" : ""}`,
-    { method: "POST", body: fd, headers: { Accept: "application/json" } },
+    { method: "POST", body: fd, headers: { Accept: "application/json", ...authHeaders() } },
   );
   if (!res.ok) {
     let body: unknown = undefined;
@@ -954,7 +990,7 @@ export async function uploadItemMasters(centerId: string, file: File): Promise<I
   const res = await fetch(`${API_BASE_URL}/api/ops/centers/${enc(centerId)}/items/upload`, {
     method: "POST",
     body: fd,
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...authHeaders() },
   });
   if (!res.ok) {
     let body: unknown = undefined;
@@ -1087,7 +1123,7 @@ export async function uploadRevenue(
   fd.append("file", file);
   const res = await fetch(
     `${API_BASE_URL}/api/ops/centers/${enc(centerId)}/revenue/upload?on_duplicate=${onDuplicate}`,
-    { method: "POST", body: fd, headers: { Accept: "application/json" } },
+    { method: "POST", body: fd, headers: { Accept: "application/json", ...authHeaders() } },
   );
   if (!res.ok) {
     let body: unknown = undefined;
@@ -1174,7 +1210,7 @@ export async function importInventory(centerId: string, file: File): Promise<Inv
   const res = await fetch(`${API_BASE_URL}/api/forecast/centers/${enc(centerId)}/inventory`, {
     method: "POST",
     body: fd,
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...authHeaders() },
   });
   if (!res.ok) {
     let body: unknown = undefined;
@@ -1309,7 +1345,7 @@ export async function importLearners(file: File): Promise<LearnerImport> {
   const res = await fetch(`${API_BASE_URL}/api/learning/learners/import`, {
     method: "POST",
     body: fd,
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...authHeaders() },
   });
   if (!res.ok) {
     let body: unknown = undefined;
@@ -1605,11 +1641,14 @@ export async function signup(body: {
 }
 
 export async function logout(): Promise<void> {
+  const tenant = cachedMe<{ tenant_id?: string }>()?.tenant_id;
   try {
     await request<void>("/api/auth/logout", { method: "POST" });
   } catch {
     /* 失効済みでも手元は消す */
   }
+  // その会社の、端末に保存したマニュアル（オフライン用）も消す
+  await clearOfflineTenant(tenant);
   setSession(null);
 }
 
@@ -1636,4 +1675,74 @@ export async function addMember(body: {
   password: string;
 }): Promise<Me> {
   return request<Me>("/api/auth/members", { method: "POST", body: JSON.stringify(body) });
+}
+
+// --------------------------------------------------------------------------
+// AI に質問（出典つき）。その会社の公開マニュアルだけから答える。
+// --------------------------------------------------------------------------
+export async function askQuestion(question: string): Promise<QaAnswer> {
+  return request<QaAnswer>("/api/qa/ask", { method: "POST", body: JSON.stringify({ question }) });
+}
+
+export async function getQaUsage(): Promise<QaUsage> {
+  return request<QaUsage>("/api/qa/usage");
+}
+
+export async function listQaLogs(found?: boolean): Promise<QaLogRow[]> {
+  const q = found === undefined ? "" : `?found=${found ? "true" : "false"}`;
+  return request<QaLogRow[]>(`/api/qa/logs${q}`);
+}
+
+// --------------------------------------------------------------------------
+// 文書からマニュアル。request() は本文を JSON 扱いにするので、
+// ファイルは FormData を別の fetch で送る（Content-Type はブラウザが付ける）。
+// --------------------------------------------------------------------------
+export async function importDocument(
+  file: File,
+  meta: { title?: string; folder_site?: string; folder_process?: string; tags?: string; worker_name?: string } = {},
+  opts: { ocr?: boolean } = {},
+): Promise<DocImportResponse> {
+  const fd = new FormData();
+  fd.append("file", file, file.name);
+  for (const [k, v] of Object.entries(meta)) if (v && v.trim()) fd.append(k, v.trim());
+  // 画像だけのページも文字を読み取る（費用0円の OCR）。外したときだけ送る
+  if (opts.ocr === false) fd.append("ocr", "false");
+  const res = await fetch(`${API_BASE_URL}/api/documents/import`, {
+    method: "POST",
+    headers: { Accept: "application/json", ...authHeaders() },
+    body: fd,
+  });
+  if (!res.ok) {
+    let body: unknown = undefined;
+    try {
+      body = await res.json();
+    } catch {
+      /* noop */
+    }
+    const detail = formatApiDetail((body as { detail?: unknown } | undefined)?.detail, res.statusText);
+    if (res.status === 401) notifyAuthRequired();
+    throw new ApiError(res.status, detail, body);
+  }
+  return (await res.json()) as DocImportResponse;
+}
+
+/** 確認画面：手順の「要確認」を外す（needs_review=false）／付け直す（true）。 */
+export async function markSourceStep(
+  manualId: string,
+  stepId: string,
+  needsReview: boolean,
+): Promise<SourceStepMark> {
+  return request<SourceStepMark>(
+    `/api/manuals/${encodeURIComponent(manualId)}/source/steps/${encodeURIComponent(stepId)}`,
+    { method: "PATCH", body: JSON.stringify({ needs_review: needsReview }) },
+  );
+}
+
+export async function getManualSource(manualId: string): Promise<ManualSource> {
+  return request<ManualSource>(`/api/manuals/${encodeURIComponent(manualId)}/source`);
+}
+
+/** 検索の記録（管理者だけ）。よく探された言葉・見つからなかった言葉・AI の「見当たりません」。 */
+export async function getSearchInsights(days = 30): Promise<SearchInsights> {
+  return request<SearchInsights>(`/api/insights/search?days=${encodeURIComponent(String(days))}`);
 }

@@ -41,8 +41,62 @@ def make_test_engine():
     return engine
 
 
+def _login_by_default(c, TestingSession):
+    """ログイン必須化の前に書かれた試験のため、既定で「試験の会社」の管理者としてログインする。
+
+    - client の既定のヘッダーに、その管理者のトークンを付ける（試験の中で headers= を渡せば上書きできる）。
+    - 試験が直接 DB に入れるマニュアル・ジョブ・プロジェクト・センター・受講者は、その会社のものとして入れる
+      （導入前の「会社なし」のマニュアルは誰も直せなくなったため。会社なしの扱いそのものは
+      ANON_CLIENT = True の試験ファイル＝test_login_required.py などで確かめる）。
+    戻り値は後片付けの関数。
+    """
+    from app.auth import hash_password, issue_session
+    from app.db import AppUser, Center, Job, Learner, Manual, Project, Tenant
+    from app.ownership import project_name_for, tenant_of_project
+
+    with TestingSession() as db:
+        t = Tenant(name="試験の会社")
+        db.add(t)
+        db.flush()
+        u = AppUser(tenant_id=t.id, email="tester@example.com", display_name="試験 太郎",
+                    role="admin", password_hash=hash_password("password123"))
+        db.add(u)
+        db.commit()
+        token = issue_session(db, u)
+        tid = t.id
+    c.headers["Authorization"] = f"Bearer {token}"
+    c.default_tenant_id = tid  # type: ignore[attr-defined]
+    c.default_token = token  # type: ignore[attr-defined]
+
+    def _manual(mapper, conn, target):  # noqa: ANN001
+        if target.tenant_id is None:
+            target.tenant_id = tid
+
+    def _job(mapper, conn, target):  # noqa: ANN001
+        meta = dict(target.meta_json or {})
+        if not meta.get("tenant_id"):
+            meta["tenant_id"] = str(tid)
+            target.meta_json = meta
+
+    def _project(mapper, conn, target):  # noqa: ANN001
+        if tenant_of_project(target) is None:
+            target.name = project_name_for(tid, target.name or "")
+
+    # センター・受講者（作業単価・予測・教育）も会社ごとに分けた（migration 019）ため、
+    # 試験が直接 DB に入れるものは「試験の会社」のものとして入れる。
+    hooks = [(Manual, _manual), (Job, _job), (Project, _project), (Center, _manual), (Learner, _manual)]
+    for cls, fn in hooks:
+        event.listen(cls, "before_insert", fn)
+
+    def undo():
+        for cls, fn in hooks:
+            event.remove(cls, "before_insert", fn)
+
+    return undo
+
+
 @pytest.fixture()
-def client(tmp_path, monkeypatch):
+def client(tmp_path, monkeypatch, request):
     # Point storage at a temp dir before importing app modules that read settings.
     storage_dir = tmp_path / "storage"
     storage_dir.mkdir()
@@ -99,6 +153,12 @@ def client(tmp_path, monkeypatch):
     c.SessionLocal = TestingSession  # type: ignore[attr-defined]
     c.storage_dir = storage_dir  # type: ignore[attr-defined]
     c.engine = engine  # type: ignore[attr-defined]
-    yield c
-
-    app.dependency_overrides.clear()
+    undo = None
+    if not getattr(request.module, "ANON_CLIENT", False):
+        undo = _login_by_default(c, TestingSession)
+    try:
+        yield c
+    finally:
+        if undo is not None:
+            undo()
+        app.dependency_overrides.clear()

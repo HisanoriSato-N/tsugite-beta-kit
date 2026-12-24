@@ -1,6 +1,6 @@
 "use client";
 
-// 声で探す（案5 ④）。ブラウザの音声認識（Web Speech API）を使う。外部の有料 API は使わない。
+// 声で探す。ブラウザの音声認識（Web Speech API）を使う。外部の有料 API は使わない。
 // 使えないブラウザでは何も出さない（文字の検索はそのまま使える）。
 import { useEffect, useRef, useState } from "react";
 

@@ -78,6 +78,8 @@ if __name__ == "__main__":
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", "replace")[:500]
         print(f"❌ API がエラーを返しました（{e.code}）: {body}")
+        if e.code == 401:
+            print("   手元モードになっていません。.env に TSUGITE_LOCAL_MODE=1 を入れて docker compose up -d --build してください")
         if e.code == 503:
             print("   作業の順番待ち（redis）か worker につながっていません。docker compose ps で動いているか確かめてください")
         sys.exit(1)

@@ -361,7 +361,7 @@ CREATE TABLE IF NOT EXISTS learners (
     active      BOOLEAN NOT NULL DEFAULT TRUE,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_learners_code ON learners(code);
+-- 社員番号の一意は会社の中だけ（uq_learners_tenant_code。末尾の 019 の節）。全体の一意（uq_learners_code）は 019 で外した
 CREATE INDEX IF NOT EXISTS idx_learners_team ON learners(team);
 
 -- マニュアル×受講者の割当。id が受講者リンク /learn/{id}。
@@ -532,3 +532,58 @@ CREATE TABLE IF NOT EXISTS step_checks (
     UNIQUE (user_id, step_id)
 );
 CREATE INDEX IF NOT EXISTS idx_step_checks_manual ON step_checks(manual_id, user_id);
+
+-- =====================================================================
+-- 「AIに質問」と「文書からマニュアル」（db/migrations/017_qa_and_documents.sql と同じ）
+-- =====================================================================
+-- AIに質問の記録（質問・答え・出典・見つからなかったか）。後で「検索の記録」に使う
+CREATE TABLE IF NOT EXISTS qa_logs (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id        UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    user_id          UUID REFERENCES app_users(id) ON DELETE SET NULL,
+    question         TEXT NOT NULL,
+    answer           TEXT,
+    citations        JSONB,
+    found            BOOLEAN NOT NULL DEFAULT FALSE,
+    mode             TEXT NOT NULL DEFAULT 'ai'
+                     CHECK (mode IN ('ai','search_only','not_found','error')),
+    candidate_count  INTEGER NOT NULL DEFAULT 0,
+    model            TEXT,
+    input_tokens     INTEGER,
+    output_tokens    INTEGER,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_qa_logs_tenant ON qa_logs(tenant_id, created_at);
+
+-- 会社ごとの1日の質問数の上限（NULL = 既定値。api の QA_DAILY_LIMIT）
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS qa_daily_limit INTEGER;
+
+-- 文書から作ったマニュアルの印と、元の文書の情報（ページ画像・手順ごとの元のページ）
+ALTER TABLE manuals ADD COLUMN IF NOT EXISTS source_kind TEXT NOT NULL DEFAULT 'video' CHECK (source_kind IN ('video','document'));
+ALTER TABLE manuals ADD COLUMN IF NOT EXISTS source_meta JSONB;
+
+-- =====================================================================
+-- 「検索の記録」（db/migrations/018_search_logs.sql と同じ）
+-- =====================================================================
+-- 横断検索の言葉の記録（会社ごと。ログイン中の検索だけ）。管理者の「検索の記録」画面で使う
+CREATE TABLE IF NOT EXISTS search_logs (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id        UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    user_id          UUID REFERENCES app_users(id) ON DELETE SET NULL,
+    query            TEXT NOT NULL,
+    normalized       TEXT NOT NULL,
+    result_count     INTEGER NOT NULL DEFAULT 0,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_search_logs_tenant ON search_logs(tenant_id, created_at);
+
+-- =====================================================================
+-- 作業単価・予測・教育を会社ごとに分ける（db/migrations/019_tenant_ops_learning.sql と同じ）
+-- 会社の列は centers と learners だけ。ほかの表はすべてこの2つからたどる（api/app/tenancy.py）。
+-- =====================================================================
+ALTER TABLE centers ADD COLUMN IF NOT EXISTS tenant_id UUID REFERENCES tenants(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS idx_centers_tenant ON centers(tenant_id);
+
+ALTER TABLE learners ADD COLUMN IF NOT EXISTS tenant_id UUID REFERENCES tenants(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS idx_learners_tenant ON learners(tenant_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_learners_tenant_code ON learners(tenant_id, code);

@@ -15,11 +15,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from .. import insights
 from .. import platform_core as pc
 from ..auth import (
     can_edit_manual,
     can_read_manual,
-    optional_user,
     require_role,
     require_user,
     visible_manual_filter,
@@ -57,6 +57,8 @@ class ManualSummary(BaseModel):
     created_at: datetime
     updated_at: Optional[datetime] = None
     thumbnail_url: Optional[str] = None
+    # video（動画から作成）/ document（文書から作成）
+    source_kind: str = "video"
     hits: List[SearchHit] = []
 
 
@@ -159,6 +161,7 @@ def _summary(manual: Manual, hits: list[dict] | None = None) -> ManualSummary:
         created_at=manual.created_at,
         updated_at=manual.updated_at,
         thumbnail_url=_thumbnail(manual),
+        source_kind=manual.source_kind or "video",
         hits=[SearchHit(**h) for h in (hits or [])],
     )
 
@@ -200,7 +203,7 @@ def list_manuals(
     status: Optional[Literal["draft", "reviewed", "published"]] = None,
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
-    user: AppUser | None = Depends(optional_user),
+    user: AppUser = Depends(require_user),
 ) -> ManualListOut:
     """マニュアル一覧。q があれば横断検索（題名・手順の題名と説明・注意書き・操作・字幕・用語集）。
 
@@ -233,6 +236,8 @@ def list_manuals(
                 continue
         items.append(_summary(m, hits))
     total = len(items)
+    if qt:  # 検索の記録（ログイン中の会社の人の分だけ。管理者の「検索の記録」画面で使う）
+        insights.record_search(db, user, q, " ".join(qt), total)
     return ManualListOut(
         items=items[:limit], total=total, query=q, normalized_query=" ".join(qt) or None
     )
@@ -240,7 +245,7 @@ def list_manuals(
 
 @router.get("/facets", response_model=FacetsOut)
 def manual_facets(
-    db: Session = Depends(get_db), user: AppUser | None = Depends(optional_user)
+    db: Session = Depends(get_db), user: AppUser = Depends(require_user)
 ) -> FacetsOut:
     """フォルダ（現場→工程）・タグ・作業者・状態ごとの件数。"""
     folders: dict[str, Counter] = defaultdict(Counter)
@@ -285,7 +290,7 @@ def patch_manual_meta(
     manual_id: uuid.UUID,
     body: ManualMetaPatch,
     db: Session = Depends(get_db),
-    user: AppUser | None = Depends(optional_user),
+    user: AppUser = Depends(require_user),
 ) -> ManualSummary:
     manual = load_editable(db, manual_id, user)
     data = body.model_dump(exclude_unset=True)
@@ -349,9 +354,12 @@ def change_status(
 def list_revisions(
     manual_id: uuid.UUID,
     db: Session = Depends(get_db),
-    user: AppUser | None = Depends(optional_user),
+    user: AppUser = Depends(require_user),
 ) -> List[RevisionOut]:
     manual = load_readable(db, manual_id, user)
+    # 版の記録（直した人の名前を含む）は同じ会社の人だけ。共有マニュアル・他社の公開マニュアルは出さない
+    if manual.tenant_id is None or manual.tenant_id != user.tenant_id:
+        raise HTTPException(status_code=404, detail="manual not found")
     rows = db.execute(
         select(ManualRevision)
         .where(ManualRevision.manual_id == manual.id)
@@ -368,7 +376,7 @@ def restore_revision(
     manual_id: uuid.UUID,
     revision: int,
     db: Session = Depends(get_db),
-    user: AppUser | None = Depends(optional_user),
+    user: AppUser = Depends(require_user),
 ) -> ManualSummary:
     """指定した版の中身に戻す。戻すこと自体も新しい版として残す（記録が消えない）。"""
     manual = load_editable(db, manual_id, user)

@@ -3,9 +3,10 @@
 #
 # β配布キットでの変更点（元の構成から）:
 #  - db / redis はパソコンの外に出さない（ポートを開けない。ほかのソフトとぶつからない）
-#  - api / web は「このパソコンの中だけ」で開く（127.0.0.1。ログイン機能が無いため同じWi-Fiの他人に見せない）
+#  - api / web は「このパソコンの中だけ」で開く（127.0.0.1。ログインなしで使うため、同じWi-Fiの他人に見せない）
 #  - web には鍵を渡さない（.env を読ませない）
 #  - 文字起こしモデルの置き場（whisper_cache）を残し、2回目から速くする
+#  - 手元モード（TSUGITE_LOCAL_MODE=1。ログインなし）。api と web の両方に同じ値を渡す
 services:
   db:
     image: postgres:16
@@ -35,6 +36,9 @@ services:
   api:
     build: ./api
     env_file: .env
+    environment:
+      # 手元モード（ログインなし）。.env の TSUGITE_LOCAL_MODE で変えられる（既定 1＝オン）
+      TSUGITE_LOCAL_MODE: ${TSUGITE_LOCAL_MODE:-1}
     depends_on:
       db:
         condition: service_healthy
@@ -72,6 +76,8 @@ services:
         NEXT_PUBLIC_API_BASE_URL: http://localhost:${API_PORT:-8000}
         # 物流改善メニュー（オプション）: 1=出す ／ 0=隠す
         NEXT_PUBLIC_SHOW_OPS: ${SHOW_OPS_MENU:-1}
+        # 手元モード（ログインの画面を出さない）。api と同じ値（既定 1＝オン）
+        NEXT_PUBLIC_TSUGITE_LOCAL_MODE: ${TSUGITE_LOCAL_MODE:-1}
     depends_on:
       - api
     ports:

@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from .. import tenancy
 from ..db import Quote, get_db
 from ..engines import quote as quote_engine
 from ..schemas import QuoteConditionsOut, QuoteDocumentLineOut, QuoteDocumentOut
@@ -97,7 +98,7 @@ def _notes(conditions: QuoteConditionsOut, missing: list[str]) -> list[str]:
 @router.delete("/quotes/{quote_id}", status_code=204)
 def delete_quote(quote_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
     quote = db.get(Quote, quote_id)
-    if quote is not None:
+    if quote is not None and tenancy.in_own_center(db, quote.center_id):  # 他社の見積は「無いもの」と同じ
         db.delete(quote)
         db.commit()
     return Response(status_code=204)
@@ -108,8 +109,7 @@ def get_quote_document(quote_id: uuid.UUID, db: Session = Depends(get_db)) -> Qu
     quote = db.execute(
         select(Quote).where(Quote.id == quote_id).options(selectinload(Quote.lines))
     ).scalar_one_or_none()
-    if quote is None:
-        raise HTTPException(status_code=404, detail="見積もりが見つかりません")
+    tenancy.owned_via_center(db, quote, "見積もりが見つかりません")
     center = get_center(db, quote.center_id)
     out = quote_rows_to_out(db, [quote])[0]
     # 修正 O3: 壊れた値（無限大など）が残る見積は内訳書にできない（500 にせず 409 で理由を返す）

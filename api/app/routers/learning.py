@@ -39,7 +39,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import config
-from ..auth import optional_user, visible_manual_filter
+from ..auth import require_manager, require_user, visible_manual_filter
+from .. import tenancy
 from ..db import AppUser
 from ..db import (
     Learner,
@@ -82,6 +83,9 @@ from . import ops_shared
 from .ops_shared import parse_date_param
 
 router = APIRouter(prefix="/learning", tags=["learning"])
+# ログイン必須化：管理側（受講者・割り当て・進み具合・催促）は auth.require_manager。
+# 受講者リンク /learn/{割当ID} が使う5つ（割当1件・クイズの取得と送信・視聴の記録・修了証）だけ、ログインなしで使える。
+_MANAGER = [Depends(require_manager)]
 
 REMINDER_STATUS = "未接続(skip)"
 _LINK_INVALID = "このリンクは無効です"
@@ -144,17 +148,16 @@ class _QuizCache:
 # 読み出しの部品
 # --------------------------------------------------------------------------
 def _get_learner(db: Session, lid: uuid.UUID) -> Learner:
+    """自分の会社の受講者。他社・会社の無い古い行は 404。管理の入口だけで使う。"""
     lr = db.get(Learner, lid)
-    if lr is None:
+    if lr is None or lr.tenant_id != tenancy.require_tenant(db):
         raise HTTPException(status_code=404, detail=_LEARNER_NOT_FOUND)
     return lr
 
 
 def _get_manual(db: Session, mid: uuid.UUID) -> Manual:
-    m = db.get(Manual, mid)
-    if m is None:
-        raise HTTPException(status_code=404, detail=f"{_MANUAL_NOT_FOUND}。一覧から選び直してください")
-    return m
+    """自分の会社のマニュアル。管理の入口だけで使う。"""
+    return tenancy.own_manual(db, mid, f"{_MANUAL_NOT_FOUND}。一覧から選び直してください")
 
 
 def _get_assignment(db: Session, aid: uuid.UUID) -> tuple[LearningAssignment, Learner, Manual]:
@@ -204,6 +207,7 @@ def _assignment_rows(
         select(LearningAssignment, Learner, Manual)
         .join(Learner, Learner.id == LearningAssignment.learner_id)
         .join(Manual, Manual.id == LearningAssignment.manual_id)
+        .where(tenancy.learner_filter(db))  # 自分の会社の受講者の割り当てだけ
     )
     if manual_id is not None:
         q = q.where(LearningAssignment.manual_id == manual_id)
@@ -236,7 +240,8 @@ def _assignment_counts(db: Session) -> dict[uuid.UUID, tuple[int, int]]:
             LearningAssignment.learner_id,
             func.count(LearningAssignment.id),
             func.count(LearningAssignment.completed_at),
-        ).group_by(LearningAssignment.learner_id)
+        ).where(LearningAssignment.learner_id.in_(tenancy.own_learner_ids(db)))
+        .group_by(LearningAssignment.learner_id)
     ).all()
     return {r[0]: (int(r[1]), int(r[2])) for r in rows}
 
@@ -244,7 +249,8 @@ def _assignment_counts(db: Session) -> dict[uuid.UUID, tuple[int, int]]:
 def _code_taken(db: Session, code: Optional[str], *, exclude: Optional[uuid.UUID] = None) -> bool:
     if not code:
         return False
-    q = select(Learner.id).where(Learner.code == code)
+    # 社員番号は会社の中で重ならない（他社の番号とは比べない。他社の存在を漏らさない）
+    q = select(Learner.id).where(Learner.code == code).where(tenancy.learner_filter(db))
     if exclude is not None:
         q = q.where(Learner.id != exclude)
     return db.execute(q).first() is not None
@@ -283,7 +289,7 @@ def _view_out(a: LearningAssignment, lr: Learner, m: Manual, quiz: _QuizCache) -
 @router.get("/manual-options", response_model=list[ManualOptionOut])
 def manual_options(q: Optional[str] = Query(default=None, max_length=100),
                    db: Session = Depends(get_db),
-                   user: Optional[AppUser] = Depends(optional_user)) -> list[ManualOptionOut]:
+                   user: AppUser = Depends(require_user)) -> list[ManualOptionOut]:
     """割当に使うマニュアルの候補（新しい順・最大100件）。q はタイトルの部分一致。
 
     会社のマニュアルは同じ会社の人にだけ出す（ログインなしは会社の無いものだけ）。
@@ -309,24 +315,25 @@ def manual_options(q: Optional[str] = Query(default=None, max_length=100),
 # --------------------------------------------------------------------------
 # 名簿
 # --------------------------------------------------------------------------
-@router.post("/learners", response_model=LearnerOut, status_code=201)
+@router.post("/learners", dependencies=_MANAGER, response_model=LearnerOut, status_code=201)
 def create_learner(body: LearnerIn, db: Session = Depends(get_db)) -> LearnerOut:
     if _code_taken(db, body.code):
         raise HTTPException(status_code=409, detail=_CODE_DUP)
-    lr = Learner(name=body.name, team=body.team, code=body.code, email=body.email, active=body.active)
+    lr = Learner(name=body.name, team=body.team, code=body.code, email=body.email, active=body.active,
+                 tenant_id=tenancy.require_tenant(db))
     db.add(lr)
     _commit_or_409(db)
     db.refresh(lr)
     return _learner_out(lr, {})
 
 
-@router.get("/learners", response_model=list[LearnerOut])
+@router.get("/learners", dependencies=_MANAGER, response_model=list[LearnerOut])
 def list_learners(
     team: Optional[str] = Query(default=None, max_length=50),
     active: Optional[bool] = None,
     db: Session = Depends(get_db),
 ) -> list[LearnerOut]:
-    q = select(Learner)
+    q = select(Learner).where(tenancy.learner_filter(db))  # 自分の会社の名簿だけ
     if team:
         q = _team_filter(q, team)
     if active is not None:
@@ -336,7 +343,7 @@ def list_learners(
     return [_learner_out(lr, counts) for lr in db.execute(q).scalars()]
 
 
-@router.patch("/learners/{learner_id}", response_model=LearnerOut)
+@router.patch("/learners/{learner_id}", dependencies=_MANAGER, response_model=LearnerOut)
 def patch_learner(learner_id: uuid.UUID, body: LearnerPatch, db: Session = Depends(get_db)) -> LearnerOut:
     lr = _get_learner(db, learner_id)
     fields = body.model_fields_set
@@ -354,15 +361,16 @@ def patch_learner(learner_id: uuid.UUID, body: LearnerPatch, db: Session = Depen
     return _learner_out(lr, _assignment_counts(db))
 
 
-@router.delete("/learners/{learner_id}", status_code=204)
+@router.delete("/learners/{learner_id}", dependencies=_MANAGER, status_code=204)
 def delete_learner(learner_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
     """受講者を消す。割当・受講記録・催促文面も FK の CASCADE で消える。無くても 204。"""
-    db.execute(delete(Learner).where(Learner.id == learner_id))
+    # 他社の受講者は「無いもの」と同じ（何も消さない・204）
+    db.execute(delete(Learner).where(Learner.id == learner_id).where(tenancy.learner_filter(db)))
     db.commit()
     return Response(status_code=204)
 
 
-@router.post("/learners/import", response_model=LearnerImportOut)
+@router.post("/learners/import", dependencies=_MANAGER, response_model=LearnerImportOut)
 async def import_learners(file: UploadFile = File(...), db: Session = Depends(get_db)) -> LearnerImportOut:
     """名簿 CSV（氏名・班・社員番号・メール）を取り込む。
 
@@ -390,7 +398,7 @@ async def import_learners(file: UploadFile = File(...), db: Session = Depends(ge
     mapping, email_notes = le.check_email_column(rows, mapping)
     good, skipped = le.normalize_learner_rows(rows, mapping)
 
-    existing = list(db.execute(select(Learner)).scalars())
+    existing = list(db.execute(select(Learner).where(tenancy.learner_filter(db))).scalars())
     by_code = {lr.code: lr for lr in existing if lr.code}
     # 社員番号の有無に関係なく、同じ氏名・同じ班の人を照合に入れる（社員番号つきで登録済みの人を
     # 社員番号なしの行で二重登録しない。TP-BH2-13）
@@ -483,7 +491,8 @@ async def import_learners(file: UploadFile = File(...), db: Session = Depends(ge
                     continue
                 skipped.append({"row": g["row"], "reason": "同じ氏名・班の人がすでに登録されています"})
                 continue
-        lr = Learner(name=g["name"], team=g["team"], code=g["code"], email=g["email"], active=True)
+        lr = Learner(name=g["name"], team=g["team"], code=g["code"], email=g["email"], active=True,
+                     tenant_id=tenancy.require_tenant(db))
         db.add(lr)
         if g["code"]:
             by_code[g["code"]] = lr
@@ -503,7 +512,7 @@ async def import_learners(file: UploadFile = File(...), db: Session = Depends(ge
     )
 
 
-@router.get("/teams", response_model=list[TeamOut])
+@router.get("/teams", dependencies=_MANAGER, response_model=list[TeamOut])
 def list_teams(
     include_inactive: bool = False, db: Session = Depends(get_db),
 ) -> list[TeamOut]:
@@ -511,7 +520,7 @@ def list_teams(
 
     include_inactive=True なら休止中の人も数える（名簿の絞り込み用。全員休止の班も出す。TP-BH4-03）。
     """
-    q = select(Learner.team, func.count(Learner.id))
+    q = select(Learner.team, func.count(Learner.id)).where(tenancy.learner_filter(db))
     if not include_inactive:
         q = q.where(Learner.active.is_(True))
     rows = db.execute(q.group_by(Learner.team)).all()
@@ -526,29 +535,37 @@ def list_teams(
 # --------------------------------------------------------------------------
 # 割当
 # --------------------------------------------------------------------------
-@router.post("/assignments", response_model=AssignResultOut, status_code=201)
-def assign(body: AssignIn, db: Session = Depends(get_db)) -> AssignResultOut:
+@router.post("/assignments", dependencies=_MANAGER, response_model=AssignResultOut, status_code=201)
+def assign(
+    body: AssignIn, db: Session = Depends(get_db), user: AppUser = Depends(require_user)
+) -> AssignResultOut:
     """マニュアルを人に割り当てる（個人・班ごと・在籍中の全員を組み合わせ可）。
 
     すでに割り当て済みの人は already に数え、期限も変えない（何回押しても同じ結果）。
+    割り当てられるのは自分の会社のマニュアルだけ（受講者リンクから他社の下書きが見えないように。
+    選択肢 /manual-options と同じ範囲）。
     """
-    if db.get(Manual, body.manual_id) is None:
+    manual = db.get(Manual, body.manual_id)
+    if manual is None or manual.tenant_id is None or manual.tenant_id != user.tenant_id:
         raise HTTPException(status_code=404, detail=_MANUAL_NOT_FOUND)
     due = parse_date_param(body.due_date)
     targets: dict[uuid.UUID, None] = {}
     if body.learner_ids:
-        found = set(db.execute(select(Learner.id).where(Learner.id.in_(body.learner_ids))).scalars())
+        found = set(db.execute(select(Learner.id).where(Learner.id.in_(body.learner_ids))
+                               .where(tenancy.learner_filter(db))).scalars())  # 他社の人は「見つからない」
         missing = [i for i in body.learner_ids if i not in found]
         if missing:
             raise HTTPException(status_code=404, detail=f"{_LEARNER_NOT_FOUND}（{len(missing)}人）。名簿を読み直してください")
         for i in body.learner_ids:
             targets[i] = None
     if body.team:
-        q = _team_filter(select(Learner.id).where(Learner.active.is_(True)), body.team)
+        q = _team_filter(select(Learner.id).where(Learner.active.is_(True))
+                         .where(tenancy.learner_filter(db)), body.team)
         for i in db.execute(q).scalars():
             targets[i] = None
     if body.all_active:
-        for i in db.execute(select(Learner.id).where(Learner.active.is_(True))).scalars():
+        for i in db.execute(select(Learner.id).where(Learner.active.is_(True))
+                            .where(tenancy.learner_filter(db))).scalars():
             targets[i] = None
     if not targets:
         raise HTTPException(status_code=400, detail="割り当てる人を選んでください")
@@ -577,13 +594,15 @@ def assign(body: AssignIn, db: Session = Depends(get_db)) -> AssignResultOut:
     return AssignResultOut(created=created, already=already, assignment_ids=ids)
 
 
-@router.get("/assignments", response_model=list[AssignmentOut])
+@router.get("/assignments", dependencies=_MANAGER, response_model=list[AssignmentOut])
 def list_assignments(
     manual_id: Optional[uuid.UUID] = None,
     team: Optional[str] = Query(default=None, max_length=50),
     status: Optional[AssignmentStatus] = None,
     db: Session = Depends(get_db),
 ) -> list[AssignmentOut]:
+    if manual_id is not None:
+        _get_manual(db, manual_id)  # 他社のマニュアルで絞ろうとしたら 404
     quiz = _QuizCache()
     out = [_assignment_out(a, lr, m, quiz)
            for a, lr, m in _assignment_rows(db, manual_id=manual_id, team=team or None)]
@@ -597,10 +616,12 @@ def get_assignment(assignment_id: uuid.UUID, db: Session = Depends(get_db)) -> L
     return _view_out(a, lr, m, _QuizCache())
 
 
-@router.delete("/assignments/{assignment_id}", status_code=204)
+@router.delete("/assignments/{assignment_id}", dependencies=_MANAGER, status_code=204)
 def delete_assignment(assignment_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
     """割当を消す（受講記録・催促文面も消える）。無くても 204。"""
-    db.execute(delete(LearningAssignment).where(LearningAssignment.id == assignment_id))
+    # 他社の割り当ては「無いもの」と同じ（何も消さない・204）
+    db.execute(delete(LearningAssignment).where(LearningAssignment.id == assignment_id)
+               .where(LearningAssignment.learner_id.in_(tenancy.own_learner_ids(db))))
     db.commit()
     return Response(status_code=204)
 
@@ -682,7 +703,7 @@ def certificate(assignment_id: uuid.UUID, db: Session = Depends(get_db)) -> Cert
 # --------------------------------------------------------------------------
 # 進み具合・集計
 # --------------------------------------------------------------------------
-@router.get("/progress", response_model=list[AssignmentOut])
+@router.get("/progress", dependencies=_MANAGER, response_model=list[AssignmentOut])
 def progress(manual_id: uuid.UUID, db: Session = Depends(get_db)) -> list[AssignmentOut]:
     """1つのマニュアルの、個人ごとの進み具合。"""
     _get_manual(db, manual_id)
@@ -690,13 +711,15 @@ def progress(manual_id: uuid.UUID, db: Session = Depends(get_db)) -> list[Assign
     return [_assignment_out(a, lr, m, quiz) for a, lr, m in _assignment_rows(db, manual_id=manual_id)]
 
 
-@router.get("/summary", response_model=list[TeamSummaryOut])
+@router.get("/summary", dependencies=_MANAGER, response_model=list[TeamSummaryOut])
 def summary(
     manual_id: Optional[uuid.UUID] = None,
     team: Optional[str] = Query(default=None, max_length=50),
     db: Session = Depends(get_db),
 ) -> list[TeamSummaryOut]:
     """班別の受講率（割当・修了・受講中・未着手・期限切れ・平均点）。"""
+    if manual_id is not None:
+        _get_manual(db, manual_id)  # 他社のマニュアルで絞ろうとしたら 404
     rows = [
         {"team": lr.team, **_status_dict(a), "best_score": a.best_score, "best_total": a.best_total}
         for a, lr, _m in _assignment_rows(db, manual_id=manual_id, team=team or None)
@@ -718,7 +741,7 @@ def _pending(
     return out
 
 
-@router.get("/pending", response_model=list[AssignmentOut])
+@router.get("/pending", dependencies=_MANAGER, response_model=list[AssignmentOut])
 def pending(
     manual_id: Optional[uuid.UUID] = None,
     team: Optional[str] = Query(default=None, max_length=50),
@@ -726,6 +749,8 @@ def pending(
     db: Session = Depends(get_db),
 ) -> list[AssignmentOut]:
     """未修了の一覧（在籍中の人だけ。休止中の人は出さない）。"""
+    if manual_id is not None:
+        _get_manual(db, manual_id)  # 他社のマニュアルで絞ろうとしたら 404
     quiz = _QuizCache()
     return [_assignment_out(a, lr, m, quiz)
             for a, lr, m in _pending(db, manual_id=manual_id, team=team or None, overdue_only=overdue_only)]
@@ -734,7 +759,7 @@ def pending(
 # --------------------------------------------------------------------------
 # 催促（送信しない）
 # --------------------------------------------------------------------------
-@router.post("/reminders/draft", response_model=ReminderDraftOut)
+@router.post("/reminders/draft", dependencies=_MANAGER, response_model=ReminderDraftOut)
 def draft_reminders(body: ReminderDraftIn, db: Session = Depends(get_db)) -> ReminderDraftOut:
     """未修了の人への催促文面を作って記録する。送信はしない（status は「未接続(skip)」）。
 
@@ -787,14 +812,17 @@ def draft_reminders(body: ReminderDraftIn, db: Session = Depends(get_db)) -> Rem
     return ReminderDraftOut(drafts=drafts, created=created, skipped_same_day=skipped)
 
 
-@router.get("/reminders", response_model=list[ReminderOut])
+@router.get("/reminders", dependencies=_MANAGER, response_model=list[ReminderOut])
 def list_reminders(assignment_id: Optional[uuid.UUID] = None, db: Session = Depends(get_db)) -> list[ReminderOut]:
     """作成済みの催促文面（新しい順・最大500件）。"""
+    if assignment_id is not None:
+        tenancy.own_assignment(db, assignment_id)  # 他社の割り当てで絞ろうとしたら 404
     q = (
         select(LearningReminder, Learner.name, Manual.title)
         .join(LearningAssignment, LearningAssignment.id == LearningReminder.assignment_id)
         .join(Learner, Learner.id == LearningAssignment.learner_id)
         .join(Manual, Manual.id == LearningAssignment.manual_id)
+        .where(tenancy.learner_filter(db))  # 自分の会社の受講者の催促だけ
         .order_by(LearningReminder.created_at.desc(), LearningReminder.id)
         .limit(500)
     )

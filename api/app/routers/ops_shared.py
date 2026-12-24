@@ -28,6 +28,7 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import tenancy
 from ..db import (
     Activity,
     Center,
@@ -48,13 +49,8 @@ from ..schemas import QuoteLineOut, QuoteOut
 
 
 def get_center(db: Session, center_id: uuid.UUID) -> Center:
-    center = db.get(Center, center_id)
-    if center is None:
-        raise HTTPException(
-            status_code=404,
-            detail="センターが見つかりません。センター一覧から選び直してください。",
-        )
-    return center
+    """自分の会社のセンター。他社・会社の無い古いセンター・無いものは同じ 404。"""
+    return tenancy.own_center(db, center_id)
 
 
 def charge_rate(db: Session, center: Center) -> cost_engine.ChargeRate:

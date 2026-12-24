@@ -9,6 +9,9 @@ import MarkdownText from "@/components/MarkdownText";
 import DisclaimerBox from "@/components/DisclaimerBox";
 import ExportBar from "@/components/ExportBar";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { ReadAloudBar, useReadAloud } from "@/components/ReadAloud";
+import OfflineSaveButton from "@/components/OfflineSaveButton";
+import { stepSpeechText } from "@/lib/languages";
 import SharePanel from "@/components/SharePanel";
 import ChatEditPanel from "@/components/ChatEditPanel";
 import ManualAdminPanel from "@/components/ManualAdminPanel";
@@ -79,6 +82,8 @@ export default function ManualViewerPage({
   >({});
   const [translating, setTranslating] = useState(false);
   const [translateNotice, setTranslateNotice] = useState<string | null>(null);
+  // 読み上げ（端末の声。選んだ言語の声が無ければボタンを出さずに伝える）
+  const ra = useReadAloud(lang);
 
   // 現場 UX：検索・確認済み。一覧の検索から来たら ?q= を引き継ぐ。
   const [query, setQuery] = useState("");
@@ -254,6 +259,9 @@ export default function ManualViewerPage({
         setLang("ja");
         if (err instanceof ApiError && err.status === 503) {
           setTranslateNotice("この言語の翻訳は現在利用できません（原文を表示）");
+        } else if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          // まだ訳していない言語：ログインなし・他社では AI を呼ばない。サーバーの日本語の案内をそのまま出す
+          setTranslateNotice(`${err.message}（原文を表示しています）`);
         } else {
           setTranslateNotice("翻訳の取得に失敗しました（原文を表示）");
         }
@@ -426,6 +434,27 @@ export default function ManualViewerPage({
     definition: activeTranslation?.glossary?.[i]?.definition ?? g.definition,
   }));
 
+  // 読み上げる文（手順の順。翻訳を選んでいればその言語の文）。
+  const speechList = sortedSections.flatMap(({ section, sectionIdx }) => {
+    const ordered = [...section.steps].sort((a, b) => a.order_idx - b.order_idx);
+    const tSec = activeTranslation?.sections?.[sectionIdx];
+    return ordered.map((st, i) => {
+      const t = tSec?.steps?.[i];
+      return {
+        id: st.id,
+        text: stepSpeechText({
+          no: st.step_no ?? String(i + 1),
+          title: t?.title ?? st.title,
+          description: t?.description_md ?? st.description_md,
+          opBox: t?.op_box_md ?? st.op_box_md,
+          safety: t?.safety_warning ?? st.safety_warning,
+        }),
+      };
+    });
+  });
+  const speechTexts = speechList.map((x) => x.text);
+  const speakingStepId = ra.speakingIndex != null ? speechList[ra.speakingIndex]?.id : null;
+
   // 動画プレーヤー領域（デスクトップは左カラムに sticky）。
   const PlayerRegion = (
     <div ref={playerRef} className="manual-player no-print">
@@ -472,6 +501,18 @@ export default function ManualViewerPage({
               </p>
             )}
           </div>
+        </div>
+      ) : manual?.source_kind === "document" ? (
+        <div className="card p-4 text-sm text-slate-500" data-testid="doc-no-video">
+          <p className="font-bold text-heading">📄 文書から作ったマニュアルです</p>
+          <p className="mt-1">
+            動画はまだありません。あとで撮った動画は、各手順に URL と秒で結び付けられます。
+          </p>
+          {manual.can_edit && (
+            <Link href={`/manuals/${manual.id}/source`} className="mt-2 inline-flex min-h-[48px] items-center font-bold text-link underline">
+              元の文書と並べて確かめる・直す
+            </Link>
+          )}
         </div>
       ) : videoUnavailable ? (
         <div className="card p-4 text-sm text-slate-500">
@@ -536,14 +577,14 @@ export default function ManualViewerPage({
       {/* エクスポートバー + 言語スイッチャ（上部）。スマホでは書き出しを折りたたむ */}
       <div className="no-print mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="hidden lg:block">
-          <ExportBar manualId={manual.id} lang={lang} title={displayTitle} />
+          <ExportBar manualId={manual.id} lang={lang} title={displayTitle} showEdit={!!manual.can_edit} />
         </div>
         <details data-testid="export-collapse" className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 lg:hidden">
           <summary className="flex min-h-[48px] cursor-pointer items-center text-sm font-bold text-heading">
-            📥 書き出し・編集（PDF・Markdown・HTML）
+            📥 {manual.can_edit ? "書き出し・編集" : "書き出し"}（PDF・Markdown・HTML）
           </summary>
           <div className="mt-2">
-            <ExportBar manualId={manual.id} lang={lang} title={displayTitle} />
+            <ExportBar manualId={manual.id} lang={lang} title={displayTitle} showEdit={!!manual.can_edit} />
           </div>
         </details>
         <LanguageSwitcher
@@ -552,6 +593,10 @@ export default function ManualViewerPage({
           loading={translating}
           notice={translateNotice}
         />
+      </div>
+      <div className="no-print -mt-3 mb-6 space-y-3">
+        <ReadAloudBar lang={lang} ra={ra} texts={speechTexts} />
+        <OfflineSaveButton manual={manual} />
       </div>
       {activeTranslation?.stale && (
         <div className="no-print mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
@@ -592,6 +637,11 @@ export default function ManualViewerPage({
             {manual.status && (
               <span className="rounded bg-slate-100 px-2 py-0.5 font-bold text-slate-600">{manual.status_label}</span>
             )}
+            {manual.source_kind === "document" && (
+              <span className="rounded bg-brand-orange-soft px-2 py-0.5 font-bold text-brand-ink" data-testid="doc-badge">
+                📄 文書から作成
+              </span>
+            )}
             {(manual.folder_site || manual.folder_process) && (
               <span className="text-slate-500">
                 📁 {manual.folder_site || "未分類"}
@@ -626,18 +676,19 @@ export default function ManualViewerPage({
           <div>
             <dt className="text-xs text-slate-400">種別</dt>
             <dd className="font-bold text-heading">
-              {manual.manual_type === "screen" ? "画面録画" : "現場作業"}
+              {manual.source_kind === "document" ? "文書から作成" : manual.manual_type === "screen" ? "画面録画" : "現場作業"}
             </dd>
           </div>
         </dl>
       </section>
 
-      {/* 状態・フォルダ・版の記録（旧版のサーバーでは出ない） */}
-      <ManualAdminPanel manual={manual} me={me} onChanged={reload} />
+      {/* 状態・フォルダ・版の記録（。旧版のサーバーでは出ない） */}
+      {/* 共有ページ（ログインなし）では、状態・版の記録・フォルダの枠を出さない */}
+      {me && <ManualAdminPanel manual={manual} me={me} onChanged={reload} />}
 
       {/* AI 免責 */}
       <div className="mb-6">
-        <DisclaimerBox />
+        <DisclaimerBox source={manual.source_kind === "document" ? "document" : "video"} />
       </div>
 
       {/* 共有 / QR */}
@@ -795,6 +846,15 @@ export default function ManualViewerPage({
                             done={!!doneSteps[step.id]}
                             onToggleDone={(next) => toggleDone(step.id, next)}
                             override={override}
+                            canSpeak={!!ra.voice}
+                            speaking={speakingStepId === step.id}
+                            onSpeak={() => {
+                              if (speakingStepId === step.id) ra.stop();
+                              else {
+                                const at = speechList.findIndex((x) => x.id === step.id);
+                                ra.speak(speechTexts, Math.max(0, at));
+                              }
+                            }}
                           />
                           {manual.can_edit !== false && lang === "ja" && (
                             editingStepId === step.id ? (
@@ -870,10 +930,12 @@ export default function ManualViewerPage({
 
       {/* フッターアクション */}
       <div className="no-print mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-6">
-        <ExportBar manualId={manual.id} lang={lang} title={displayTitle} />
-        <Link href="/upload" className="text-sm text-link underline">
-          別の動画でマニュアルを作る
-        </Link>
+        <ExportBar manualId={manual.id} lang={lang} title={displayTitle} showEdit={!!manual.can_edit} />
+        {me && (
+          <Link href="/upload" className="text-sm text-link underline">
+            別の動画でマニュアルを作る
+          </Link>
+        )}
       </div>
     </div>
   );

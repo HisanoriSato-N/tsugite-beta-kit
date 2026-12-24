@@ -146,3 +146,19 @@ def test_render_output_is_translated():
         assert "Operation:" in text
         assert "Glossary" in text
         assert "★KEY★" in text
+
+
+def test_read_json_works_with_the_real_worker_storage(tmp_path):
+    """本物の保存の部品で翻訳の JSON を読める（無い鍵・壊れた中身は None）。
+
+    以前は worker に無い exists / open を呼び、翻訳版の書き出しが必ず失敗していた。
+    """
+    from logimanual.render.translate_render import _read_json
+    from logimanual.storage import LocalStorage
+
+    st = LocalStorage(str(tmp_path))
+    st.save_bytes("outputs/m/translations/vi.json", '{"title": "題"}'.encode("utf-8"))
+    st.save_bytes("outputs/m/translations/en.json", b"not json")
+    assert _read_json(st, "outputs/m/translations/vi.json") == {"title": "題"}
+    assert _read_json(st, "outputs/m/translations/en.json") is None
+    assert _read_json(st, "outputs/m/translations/th.json") is None
