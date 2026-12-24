@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from .. import tenancy
 from ..db import Activity, Center, CostPool, get_db
 from ..engines import cost as cost_engine
 from ..engines import standard_time as st_engine
@@ -101,9 +102,7 @@ def patch_cost_pool(
     pool_id: uuid.UUID, body: CostPoolPatch, db: Session = Depends(get_db)
 ) -> CostPoolOut:
     """費目を部分更新する。送った項目だけ変える（period は null で「月額」に戻す）。"""
-    pool = db.get(CostPool, pool_id)
-    if pool is None:
-        raise HTTPException(status_code=404, detail=POOL_NOT_FOUND)
+    pool = tenancy.owned_via_center(db, db.get(CostPool, pool_id), POOL_NOT_FOUND)
     data = body.model_dump(exclude_unset=True)
     for field in ("kind", "name", "amount_jpy", "alloc_basis"):
         if data.get(field) is not None:
@@ -132,7 +131,7 @@ def observe_activity(
     sample_n・cv・required_n・rating・observations_json・observed_at を保存する。
     """
     activity = db.get(Activity, activity_id)
-    if activity is None:
+    if activity is None or not tenancy.in_own_center(db, activity.center_id):
         raise HTTPException(status_code=404, detail=ACTIVITY_NOT_FOUND)
     obs = st_engine.observe(
         body.samples_sec, rating=body.rating, rel_precision=body.rel_precision

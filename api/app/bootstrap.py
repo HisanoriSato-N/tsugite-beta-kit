@@ -8,9 +8,11 @@ db/schema.sql は Postgres の初回 init 時にしか適用されないため�
 安全策:
 - PostgreSQL 以外（SQLite テスト等）ではスキップ（PG専用構文を投げない）。
 - 文ごとに try/except。1文の失敗が起動を止めない。
-- すべて IF NOT EXISTS。既存テーブル/インデックスには一切触れない。
+- すべて IF NOT EXISTS。既存テーブル/インデックスには一切触れない（例外は 019 の索引 uq_learners_code を外す1文だけ）。
 
-正本は db/migrations/001〜016_*.sql。両者を必ず一致させること。
+正本は db/migrations/001〜019_*.sql。両者を必ず一致させること。
+追加のみ（IF NOT EXISTS）が決まり。ただ1つの例外は 019 の ``DROP INDEX IF EXISTS uq_learners_code``
+（索引だけを外す。行・列は消さない。tests/test_schema_parity.py で名指しで許している）。
 """
 from __future__ import annotations
 
@@ -223,7 +225,7 @@ CREATE TABLE IF NOT EXISTS learners (
     active      BOOLEAN NOT NULL DEFAULT TRUE,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_learners_code ON learners(code);
+-- 009 の全体の一意（uq_learners_code）は 019 で会社の中の一意に置き換えた（毎回作って外すのを避けるため、ここでは作らない）
 CREATE INDEX IF NOT EXISTS idx_learners_team ON learners(team);
 
 CREATE TABLE IF NOT EXISTS learning_assignments (
@@ -403,6 +405,53 @@ CREATE TABLE IF NOT EXISTS step_checks (
     UNIQUE (user_id, step_id)
 );
 CREATE INDEX IF NOT EXISTS idx_step_checks_manual ON step_checks(manual_id, user_id);
+
+-- AIに質問の記録（質問・答え・出典・見つからなかったか）。後で「検索の記録」に使う
+CREATE TABLE IF NOT EXISTS qa_logs (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id        UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    user_id          UUID REFERENCES app_users(id) ON DELETE SET NULL,
+    question         TEXT NOT NULL,
+    answer           TEXT,
+    citations        JSONB,
+    found            BOOLEAN NOT NULL DEFAULT FALSE,
+    mode             TEXT NOT NULL DEFAULT 'ai'
+                     CHECK (mode IN ('ai','search_only','not_found','error')),
+    candidate_count  INTEGER NOT NULL DEFAULT 0,
+    model            TEXT,
+    input_tokens     INTEGER,
+    output_tokens    INTEGER,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_qa_logs_tenant ON qa_logs(tenant_id, created_at);
+
+-- 会社ごとの1日の質問数の上限（NULL = 既定値。api の QA_DAILY_LIMIT）
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS qa_daily_limit INTEGER;
+
+-- 文書から作ったマニュアルの印と、元の文書の情報（ページ画像・手順ごとの元のページ）
+ALTER TABLE manuals ADD COLUMN IF NOT EXISTS source_kind TEXT NOT NULL DEFAULT 'video' CHECK (source_kind IN ('video','document'));
+ALTER TABLE manuals ADD COLUMN IF NOT EXISTS source_meta JSONB;
+
+-- 横断検索の言葉の記録（会社ごと。ログイン中の検索だけ）。管理者の「検索の記録」画面で使う
+CREATE TABLE IF NOT EXISTS search_logs (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id        UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    user_id          UUID REFERENCES app_users(id) ON DELETE SET NULL,
+    query            TEXT NOT NULL,
+    normalized       TEXT NOT NULL,
+    result_count     INTEGER NOT NULL DEFAULT 0,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_search_logs_tenant ON search_logs(tenant_id, created_at);
+
+-- 019_tenant_ops_learning: 作業単価・予測・教育を会社ごとに分ける。
+-- 順番が大事：会社の中の一意を作ってから、全体の一意を外す（途中で止まっても重なりを防ぐ索引が残る）。
+ALTER TABLE centers ADD COLUMN IF NOT EXISTS tenant_id UUID REFERENCES tenants(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS idx_centers_tenant ON centers(tenant_id);
+ALTER TABLE learners ADD COLUMN IF NOT EXISTS tenant_id UUID REFERENCES tenants(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS idx_learners_tenant ON learners(tenant_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_learners_tenant_code ON learners(tenant_id, code);
+DROP INDEX IF EXISTS uq_learners_code;
 """
 
 

@@ -23,6 +23,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import case, delete, func, select
 from sqlalchemy.orm import Session
 
+from .. import tenancy
 from ..db import DailyRevenue, ItemMaster, Shipment, ShipmentLine, WmsImport, get_db
 from ..engines import dashboard as dashboard_engine
 from ..engines import ship_dates
@@ -186,7 +187,7 @@ def delete_wms_import(import_id: uuid.UUID, db: Session = Depends(get_db)) -> No
     戻すのは1件だけなので、残ったデータは1回分だけ数える。
     """
     imp = db.get(WmsImport, import_id)
-    if imp is None:
+    if imp is None or not tenancy.in_own_center(db, imp.center_id):  # 他社の取込は「無いもの」と同じ
         return None
     promote = None
     if imp.status != DUPLICATE_STATUS and imp.file_sha256:

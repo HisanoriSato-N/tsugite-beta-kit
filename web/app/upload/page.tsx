@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import UploadDropzone from "@/components/UploadDropzone";
 import { createJob, uploadFile, type UploadProgress } from "@/lib/api";
 import type { ManualType } from "@/lib/types";
 import { INDUSTRIES, findIndustry } from "@/lib/industries";
+import { titleParam } from "@/lib/insightsText";
 
 type Phase = "idle" | "uploading" | "creating" | "error";
 
@@ -29,11 +31,16 @@ export default function UploadPage() {
   const [manualType, setManualType] = useState<ManualType>("auto");
   // 題名・フォルダ（現場 → 工程）・タグ・作業者（ベテラン名）
   const [title, setTitle] = useState("");
+  // 「検索の記録」から来たときは、探された言葉を題名の初めの値にする
+  useEffect(() => {
+    const t = titleParam(window.location.search);
+    if (t) setTitle(t);
+  }, []);
   const [folderSite, setFolderSite] = useState("");
   const [folderProcess, setFolderProcess] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [workerName, setWorkerName] = useState("");
-  // 業種（案5 ⑤）。選ぶとタグ「業種:〇〇」が付き、一覧の業種の入口から絞り込める
+  // 業種。選ぶとタグ「業種:〇〇」が付き、一覧の業種の入口から絞り込める
   const [industryId, setIndustryId] = useState<string | null>(null);
   const industry = findIndustry(industryId);
   const typedTags = tagsText
@@ -103,6 +110,11 @@ export default function UploadPage() {
       <p className="mt-2 text-sm text-slate-600">
         作業動画をアップロードして、図解マニュアルの自動生成を開始します。
         数GBの動画はチャンク分割で安定して送信されます。
+      </p>
+      <p className="mt-2 text-sm">
+        <Link href="/import" className="font-bold text-link underline" data-testid="upload-to-import">
+          📄 今ある手順書（PDF・Word・Excel・PowerPoint）から作る場合はこちら
+        </Link>
       </p>
 
       <details className="card mt-4 p-4 text-sm">

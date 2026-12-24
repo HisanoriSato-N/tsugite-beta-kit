@@ -21,6 +21,7 @@ from .config import settings
 from . import db
 from . import errors
 from . import storage as storagemod
+from .tenant_meta import apply_job_tenant
 from .stages import probe as probe_stage
 from .stages import keyframes as kf_stage
 from .stages import transcribe as transcribe_stage
@@ -315,6 +316,9 @@ def _run_stages(session, storage, anthropic_client, job, video, local_video) -> 
     session.add(manual)
     session.flush()  # assign manual.id
     manual_id = str(manual.id)
+    # 会社のジョブなら、行を作ったその場で会社・下書きを入れる（下の commit で同時に見える）。
+    # 会社の情報が無いジョブ（昔の共有 URL のもの）は今までどおり何も変えない。
+    apply_job_tenant(session, job, manual.id)
 
     # Persist glossary (skip malformed/None entries defensively)
     for g in structured.glossary or []:

@@ -281,6 +281,8 @@ class ManualOut(BaseModel):
     updated_at: Optional[UtcDateTime] = None
     has_tenant: bool = False
     can_edit: bool = True
+    # video（動画から作成）/ document（文書から作成）
+    source_kind: str = "video"
 
 
 class ManualVideoOut(BaseModel):
@@ -409,6 +411,21 @@ class StepPatch(BaseModel):
     section_id: Optional[uuid.UUID] = None
     safety_warning: Optional[str] = None
     op_box_md: Optional[str] = None
+    # 文書から作った手順に、あとで撮った動画（URL）とその秒を結び付ける
+    youtube_url: Optional[str] = Field(default=None, max_length=500)
+    timestamp_sec: Optional[float] = Field(default=None, ge=0, le=86400)
+
+    @field_validator("youtube_url")
+    @classmethod
+    def _video_url(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            return None
+        if not (v.startswith("https://") or v.startswith("http://") or v.startswith("/")):
+            raise ValueError("動画の URL は https:// から始まる形で入れてください")
+        return v
 
 
 # ==========================================================================

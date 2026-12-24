@@ -5,6 +5,10 @@
   web は ``Authorization: Bearer <token>`` で送る。
 - 役割：admin（管理者）/ editor（作る人）/ reviewer（確認する人）/ viewer（見る人）。
 
+ログイン必須化：作る・一覧・直す・AI を使う入口はログインが要る。
+ログインなしで使えるのは、配布済みの共有マニュアルを見る入口と、受講者リンクだけ
+（一覧は api/tests/test_login_required.py の PUBLIC_ROUTES）。
+
 マニュアルを読める条件（``can_read_manual``）:
   1. tenant_id が NULL（導入前からあるマニュアル・ログインなしで作ったもの）→ 誰でも（従来どおり）
   2. status = published（公開）→ 誰でも（共有URL・QR。URL は推測できない UUID）
@@ -23,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from . import local_mode, tenancy
 from .db import AppUser, AuthSession, Manual, get_db
 
 ROLES = ("admin", "editor", "reviewer", "viewer")
@@ -109,6 +114,9 @@ def user_from_token(db: Session, token: str | None) -> AppUser | None:
 # FastAPI の依存
 # --------------------------------------------------------------------------
 def optional_user(request: Request, db: Session = Depends(get_db)) -> AppUser | None:
+    # 手元モード（TSUGITE_LOCAL_MODE=1）：トークンを見ず、全部の要求を「このパソコンの人」として扱う
+    if local_mode.enabled():
+        return local_mode.local_user(db)
     return user_from_token(db, _bearer(request))
 
 
@@ -130,6 +138,21 @@ def require_role(*roles: str):
     return _dep
 
 
+def require_manager(
+    request: Request, user: AppUser = Depends(require_user), db: Session = Depends(get_db)
+) -> AppUser:
+    """管理の画面（ops・forecast・learning の管理側・projects）の入口に付ける。
+
+    読む（GET）はログインした人、変える（POST・PUT・PATCH・DELETE）は管理者と作る人だけ。
+    ログインした人の会社を、この要求の DB セッションに結び付ける（app/tenancy.py。入口の関数は
+    同じセッションから会社を読み、自分の会社の行だけを読む・作る・変える・消す）。
+    """
+    if request.method not in ("GET", "HEAD") and user.role not in ("admin", "editor"):
+        raise HTTPException(status_code=403, detail="この操作は管理者・作る人だけができます")
+    tenancy.bind(db, user.tenant_id)
+    return user
+
+
 # --------------------------------------------------------------------------
 # マニュアルの見える範囲
 # --------------------------------------------------------------------------
@@ -146,18 +169,25 @@ def can_read_manual(manual: Manual, user: AppUser | None) -> bool:
 
 
 def can_edit_manual(manual: Manual, user: AppUser | None) -> bool:
-    """編集できるか。会社のマニュアルは同じ会社の admin/editor/reviewer。
+    """編集できるか。会社のマニュアルは同じ会社の admin/editor/reviewer だけ。
 
-    会社の無いマニュアル（導入前・ログインなしで作ったもの）は、従来どおり誰でも直せる
-    （既存の編集画面の挙動を壊さない）。会社に引き取ると、その会社の人だけになる。
+    ログイン必須化：ログインしていない人は、どのマニュアルも直せない。
+    会社の無いマニュアル（導入前・配布済みの共有マニュアル）は、ログインしていても誰も直せない
+    （会社登録は誰でもできるため、別の会社が配布済みのマニュアルを直せないようにする）。
+    直したいときは、運用者が会社に引き取る（/api/admin/claim-legacy・ADMIN_TOKEN が要る）。
     """
-    if manual.tenant_id is None:
-        return True
-    return (
-        user is not None
-        and user.tenant_id == manual.tenant_id
-        and user.role in ("admin", "editor", "reviewer")
-    )
+    if user is None or manual.tenant_id is None:
+        return False
+    return user.tenant_id == manual.tenant_id and user.role in ("admin", "editor", "reviewer")
+
+
+def can_use_ai_for_manual(manual: Manual, user: AppUser | None) -> bool:
+    """AI の費用がかかる処理（まだ訳していない言語の翻訳など）を、このマニュアルに使えるか。
+
+    同じ会社の人だけ（役割は問わない。見る人も自分の会社のマニュアルは訳せる）。
+    ログインしていない人・別の会社の人・会社の無いマニュアルは使えない（訳し終わったものは見られる）。
+    """
+    return user is not None and manual.tenant_id is not None and user.tenant_id == manual.tenant_id
 
 
 def visible_manual_filter(user: AppUser | None):

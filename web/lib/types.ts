@@ -186,7 +186,11 @@ export interface Manual {
   updated_at?: string | null;
   has_tenant?: boolean;
   can_edit?: boolean;
+  /** video＝動画から作成 / document＝文書（PDF・Word・Excel・PowerPoint）から作成 */
+  source_kind?: SourceKind;
 }
+
+export type SourceKind = "video" | "document";
 
 export type ManualStatus = "draft" | "reviewed" | "published";
 
@@ -264,7 +268,7 @@ export interface WorkAnalysis {
   total_cost_jpy: number | null;
   steps: WorkAnalysisStep[];
   suggestions: WorkAnalysisSuggestion[];
-  /** ok / empty（生成失敗） / llm_unavailable（AI未接続） / null（旧データ）。 */
+  /** ok / empty（生成失敗） / llm_unavailable（AI未接続） / not_allowed（AI を使えない人。提案なし） / null（旧データ）。 */
   suggestions_status: string | null;
   expected_savings_sec_total: number;
   expected_cycle_after_sec: number | null;
@@ -275,17 +279,29 @@ export interface WorkAnalysis {
 // --------------------------------------------------------------------------
 // Translation（多言語）— GET /api/manuals/{id}/translate?lang=<code>
 // --------------------------------------------------------------------------
-/** 対応言語コード。ja は原文（翻訳しない）。 */
+/** 対応言語コード（日本語＋20言語。lib/languages.ts と api/app/languages.py と同じ）。ja は原文（翻訳しない）。 */
 export type TranslationLang =
   | "ja"
   | "en"
   | "zh"
+  | "zh-tw"
+  | "ko"
   | "vi"
   | "pt"
+  | "es"
   | "id"
   | "th"
-  | "ko"
-  | "es";
+  | "tl"
+  | "ne"
+  | "my"
+  | "km"
+  | "si"
+  | "mn"
+  | "bn"
+  | "hi"
+  | "uz"
+  | "fr"
+  | "ru";
 
 /** 翻訳されたステップ（テキストのみ。番号・タイムスタンプ・画像は原文を維持）。 */
 export interface TranslatedStep {
@@ -342,6 +358,8 @@ export interface ManualSummary {
   updated_at?: string | null;
   thumbnail_url?: string | null;
   hits: SearchHit[];
+  /** 文書から作ったマニュアルは "document"（古い API では無い → 動画扱い） */
+  source_kind?: SourceKind;
 }
 
 export interface ManualList {
@@ -382,6 +400,8 @@ export interface Me {
   role_label: string;
   tenant_id: string;
   tenant_name: string;
+  /** 手元モード（TSUGITE_LOCAL_MODE=1）で動いているか（。古い api には無い） */
+  local_mode?: boolean;
 }
 
 export interface Revision {
@@ -425,6 +445,9 @@ export interface StepPatch {
   section_id?: string;
   safety_warning?: string | null;
   op_box_md?: string | null;
+  /** あとで撮った動画の URL（空文字で外す）と、その中の秒 */
+  youtube_url?: string | null;
+  timestamp_sec?: number | null;
 }
 
 // --------------------------------------------------------------------------
@@ -1564,4 +1587,107 @@ export interface ReminderDraftResult {
   created: number;
   skipped_same_day: number;
   notice: string;
+}
+
+// --------------------------------------------------------------------------
+// AI に質問（出典つき）— /api/qa/*
+// --------------------------------------------------------------------------
+export interface QaCitation {
+  /** AI に渡した候補の番号（C1〜） */
+  id: string;
+  manual_id: string;
+  manual_title: string;
+  step_id?: string | null;
+  step_no?: string | null;
+  step_title?: string | null;
+  /** 動画の秒（文書から作ったマニュアルは null） */
+  t?: number | null;
+  /** 飛び先（/manuals/{id}?t=秒#step-{id}） */
+  url: string;
+}
+
+export type QaMode = "ai" | "search_only" | "not_found";
+
+export interface QaUsage {
+  used: number;
+  limit: number;
+  remaining: number;
+}
+
+export interface QaAnswer extends QaUsage {
+  question: string;
+  mode: QaMode;
+  found: boolean;
+  answer?: string | null;
+  citations: QaCitation[];
+  related: QaCitation[];
+  message?: string | null;
+  log_id: string;
+}
+
+export interface QaLogRow {
+  id: string;
+  question: string;
+  answer?: string | null;
+  found: boolean;
+  mode: QaMode | "error";
+  citations: QaCitation[];
+  created_at: string;
+}
+
+// --------------------------------------------------------------------------
+// 文書からマニュアル — /api/documents/import・/api/manuals/{id}/source
+// --------------------------------------------------------------------------
+export interface DocImportResponse {
+  job_id: string;
+  format: string;
+  filename: string;
+}
+
+export interface SourcePage {
+  no: number;
+  label: string;
+  image_url?: string | null;
+  text?: string | null;
+}
+
+export interface SourceStepMark {
+  step_id: string;
+  pages: number[];
+  needs_review: boolean;
+  note?: string | null;
+  /** 「要確認」を外した人（外していなければ null） */
+  reviewed_by?: string | null;
+}
+
+export interface ManualSource {
+  manual_id: string;
+  source_kind: SourceKind;
+  filename?: string | null;
+  format?: string | null;
+  /** ai＝AI で切り出し / rule＝AI を使わない決まりで切り出し */
+  structured_by?: "ai" | "rule" | null;
+  pages: SourcePage[];
+  steps: SourceStepMark[];
+  warnings: string[];
+}
+
+// --------------------------------------------------------------------------
+// 検索の記録— GET /api/insights/search（管理者だけ・自分の会社の分だけ）
+// --------------------------------------------------------------------------
+export interface InsightRow {
+  query: string;
+  count: number;
+  zero_count: number;
+  last_at?: string | null;
+}
+
+export interface SearchInsights {
+  days: number;
+  search_total: number;
+  search_zero_total: number;
+  qa_not_found_total: number;
+  top_queries: InsightRow[];
+  zero_result_queries: InsightRow[];
+  qa_not_found: InsightRow[];
 }

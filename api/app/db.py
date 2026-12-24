@@ -139,6 +139,11 @@ class Manual(Base):
     search_doc: Mapped[list | None] = mapped_column(JSON)      # 横断検索の索引（正規化済み）
     search_rev: Mapped[int | None] = mapped_column(Integer)    # 索引を作ったときの revision
     meta_adopted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # ---- 文書からマニュアル（db/migrations/017_qa_and_documents.sql）----
+    # video（動画から作成）/ document（PDF・Word・Excel・PowerPoint から作成）
+    source_kind: Mapped[str] = mapped_column(Text, nullable=False, default="video")
+    # 元の文書の情報（形式・ページ数・ページ画像・手順ごとの元のページと要確認の印）
+    source_meta: Mapped[dict | None] = mapped_column(JSON)
 
     job: Mapped["Job"] = relationship(back_populates="manuals")
     sections: Mapped[list["ManualSection"]] = relationship(
@@ -247,6 +252,8 @@ class Tenant(Base):
 
     id: Mapped[uuid.UUID] = _uuid_col(primary_key=True)
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    # 1日の「AIに質問」の上限（NULL = 既定値 QA_DAILY_LIMIT）
+    qa_daily_limit: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -330,6 +337,51 @@ class EditProposal(Base):
     )
 
 
+class QaLog(Base):
+    """AIに質問の記録。質問・答え・出典・見つからなかったか。後で「検索の記録」に使う。"""
+    __tablename__ = "qa_logs"
+
+    id: Mapped[uuid.UUID] = _uuid_col(primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(), ForeignKey("app_users.id", ondelete="SET NULL")
+    )
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    answer: Mapped[str | None] = mapped_column(Text)
+    citations: Mapped[list | None] = mapped_column(JSON)
+    found: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # ai（AIが答えた）/ search_only（AIなしで候補だけ）/ not_found（見当たらない）/ error
+    mode: Mapped[str] = mapped_column(Text, nullable=False, default="ai")
+    candidate_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    model: Mapped[str | None] = mapped_column(Text)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class SearchLog(Base):
+    """横断検索の言葉の記録。会社ごと。管理者の「検索の記録」画面で使う。"""
+    __tablename__ = "search_logs"
+
+    id: Mapped[uuid.UUID] = _uuid_col(primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(), ForeignKey("app_users.id", ondelete="SET NULL")
+    )
+    query: Mapped[str] = mapped_column(Text, nullable=False)
+    normalized: Mapped[str] = mapped_column(Text, nullable=False)
+    result_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class StepCheck(Base):
     """作業者ごとの「確認済み」チェック（習熟度の集計に使う）。"""
     __tablename__ = "step_checks"
@@ -363,6 +415,11 @@ class Center(Base):
     layout_json: Mapped[dict | None] = mapped_column(JSON)
     # W1: サンプル投入で作った架空センターの目印（中身の版）。NULL = 通常のセンター。
     demo_seed_version: Mapped[str | None] = mapped_column(Text)
+    # migration 019: センターの会社。下の表はすべて center_id からたどる（app/tenancy.py）。
+    # NULL = 会社の無い古い行（誰にも見せない。運用者が claim-ops-legacy で引き取る）。
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(), ForeignKey("tenants.id", ondelete="CASCADE"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -690,12 +747,18 @@ class Learner(Base):
     code: Mapped[str | None] = mapped_column(Text)
     email: Mapped[str | None] = mapped_column(Text)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # migration 019: 受講者の会社。割り当て・回答・催促は learner_id からたどる。
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(), ForeignKey("tenants.id", ondelete="CASCADE")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
     __table_args__ = (
-        Index("uq_learners_code", "code", unique=True),
+        # 社員番号は会社の中で重ならない（他社が同じ番号を使える。重複のエラーで他社の存在を漏らさない）
+        Index("uq_learners_tenant_code", "tenant_id", "code", unique=True),
+        Index("idx_learners_tenant", "tenant_id"),
         Index("idx_learners_team", "team"),
     )
 

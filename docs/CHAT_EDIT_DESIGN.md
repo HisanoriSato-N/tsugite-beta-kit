@@ -34,7 +34,7 @@ POST /manuals/{id}/edit-proposals   … 変更案を保存（status=pending, bas
 | API | `api/app/routers/chat_edit.py` |
 | 表 | `edit_proposals`（`db/migrations/016_platform.sql`） |
 | 画面 | `web/components/ChatEditPanel.tsx`（詳細画面の各手順の下） |
-| 試験 | `api/tests/test_platform_ai1125.py`（manual・AI 鍵なしで 503・AI の差し替え・stale・権限・反映で版が上がる・元に戻す） |
+| 試験 | `api/tests/test_platform.py`（manual・AI 鍵なしで 503・AI の差し替え・stale・権限・反映で版が上がる・元に戻す） |
 
 - 直せる欄：手順の `title`・`description_md`・`safety_warning`・`op_box_md`・`is_critical`。
 - AI の呼び出し：Anthropic Messages API、tool `emit_step_edit`（欄ごとの新しい値と説明を返させる）。

@@ -4,6 +4,7 @@
 // 検索は題名・手順の題名と説明・注意書き・操作・字幕・用語集が対象。
 // 全角/半角・ひらがな/カタカナの違いは正規化して当てる（例：「ﾃｰﾌﾟ」「てーぷ」→「テープ」）。
 
+import RequireLogin from "@/components/RequireLogin";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -12,6 +13,7 @@ import type { Facets, ManualList, ManualSummary, SearchHit } from "@/lib/types";
 import { jstDate } from "@/lib/datetime";
 import { formatMmSs } from "@/components/StepPlayCard";
 import VoiceSearchButton from "@/components/VoiceSearchButton";
+import AskAIPanel from "@/components/AskAIPanel";
 import { INDUSTRIES, findIndustry } from "@/lib/industries";
 
 const HIT_KIND_JA: Record<string, string> = {
@@ -60,13 +62,20 @@ function ManualCard({ m, q, eager }: { m: ManualSummary; q: string; eager?: bool
             // eslint-disable-next-line @next/next/no-img-element
             <img src={thumb} alt="" loading={eager ? "eager" : "lazy"} className="h-full w-full object-cover" />
           ) : (
-            <div className="flex h-full items-center justify-center text-3xl text-slate-300">🎞️</div>
+            <div className="flex h-full items-center justify-center text-3xl text-slate-300">
+              {m.source_kind === "document" ? "📄" : "🎞️"}
+            </div>
           )}
           <span
             className={`absolute left-2 top-2 rounded px-2 py-0.5 text-[11px] font-bold ${STATUS_STYLE[m.status] ?? STATUS_STYLE.published}`}
           >
             {m.status_label}
           </span>
+          {m.source_kind === "document" && (
+            <span className="absolute right-2 top-2 rounded bg-white/95 px-2 py-0.5 text-[11px] font-bold text-brand-ink shadow-sm">
+              📄 文書から作成
+            </span>
+          )}
         </div>
         <div className="p-4 pb-2">
           <p className="text-[11px] text-slate-400">
@@ -241,10 +250,18 @@ function ManualListInner() {
             現場の技を、探せる・見返せる形で。題名だけでなく、手順の説明・注意書き・字幕まで横断して探せます。
           </p>
         </div>
-        <Link href="/upload" className="btn-primary no-underline">
-          🎥 撮ってマニュアルを作る
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/import" className="btn-secondary no-underline" data-testid="to-import">
+            📄 文書から作る
+          </Link>
+          <Link href="/upload" className="btn-primary no-underline">
+            🎥 撮ってマニュアルを作る
+          </Link>
+        </div>
       </div>
+
+      {/* AI に質問。ログイン中だけ出る */}
+      <AskAIPanel />
 
       <div className="mt-5">
         <label htmlFor="library-search" className="sr-only">
@@ -270,7 +287,7 @@ function ManualListInner() {
         </p>
       </div>
 
-      {/* 業種から入る（案5 ⑤）。押すと、その業種でよく使う言葉で探せる */}
+      {/* 業種から入る。押すと、その業種でよく使う言葉で探せる */}
       <nav aria-label="業種から入る" className="mt-4">
         <ul className="grid grid-cols-3 gap-2 lg:grid-cols-6" data-testid="industry-entry">
           {INDUSTRIES.map((ind) => {
@@ -364,6 +381,15 @@ function ManualListInner() {
 }
 
 export default function ManualListPage() {
+  // ログイン必須化：一覧は会社のメンバーだけ。共有ページ /manuals/{id} は今までどおり
+  return (
+    <RequireLogin>
+      <ManualListBody />
+    </RequireLogin>
+  );
+}
+
+function ManualListBody() {
   return (
     <Suspense fallback={<div className="mx-auto max-w-6xl px-4 py-20 text-center text-slate-400">読み込んでいます…</div>}>
       <ManualListInner />

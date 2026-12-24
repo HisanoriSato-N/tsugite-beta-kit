@@ -3,7 +3,7 @@
 -- 既存の本番/ステージング DB に1回だけ適用する（冪等・追加のみ）:
 --   psql "$DATABASE_URL" -f db/migrations/016_platform.sql
 -- api は起動時にも同等の DDL を冪等実行する（app/bootstrap.py）。
--- ※api は起動のたびにこの内容を流す（追加だけ・何度流しても同じ結果）。
+-- ※ api の起動時に自動で当たる（何度流しても同じ結果になる）。
 --
 -- 既存のマニュアルは tenant_id = NULL・status = 'published' のまま残る
 -- （配布済みの共有URL・手順別QRはログインなしで今までどおり開ける）。

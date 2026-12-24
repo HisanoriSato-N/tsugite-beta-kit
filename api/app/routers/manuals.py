@@ -14,9 +14,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import platform_core as pc
-from ..auth import can_edit_manual, can_read_manual, optional_user
+from ..auth import (
+    can_edit_manual,
+    can_read_manual,
+    can_use_ai_for_manual,
+    optional_user,
+    require_user,
+)
 from ..config import settings
 from ..db import AppUser, Job, Manual, ManualSection, ManualStep, Video, get_db
+from ..languages import TRANSLATE_ALLOWLIST, language_name
 from ..queue import enqueue_translated_render
 from ..schemas import (
     AnalysisOut,
@@ -48,7 +55,8 @@ router = APIRouter(prefix="/manuals", tags=["manuals"])
 
 # Languages the translate endpoint accepts. "ja" is the source language and is
 # served as a passthrough of the original strings (no LLM call).
-_TRANSLATE_ALLOWLIST = {"en", "zh", "vi", "pt", "id", "th", "ko", "es", "ja"}
+# 日本語＋20言語（app/languages.py。web/lib/languages.ts と同じ）
+_TRANSLATE_ALLOWLIST = TRANSLATE_ALLOWLIST
 
 # Lazy-import guard so the test suite imports this module without the anthropic
 # SDK installed; the import happens inside _translate_manual.
@@ -128,6 +136,72 @@ def get_manual(
     return _serialize_manual(manual, user)
 
 
+@router.get("/{manual_id}/offline/{part}")
+def offline_file(
+    manual_id: uuid.UUID,
+    part: str,
+    db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
+):
+    """端末に保存する（オフライン再生）ための、そのマニュアルの動画・画像そのもの。
+
+    part は "video"、または "frame-<画像の id>"（注釈つきがあればそれ、無ければ元の画像）。
+    読める人だけ（会社の分離はふつうの閲覧と同じ）。保存場所が直接の取り出しを許していなくても、
+    ここを通せば画面（ブラウザ）が中身を受け取れる。このマニュアルに属さないものは出さない。
+    """
+    from fastapi.responses import StreamingResponse
+
+    from ..db import Frame
+
+    manual = _guard_read(db, manual_id, user)
+    storage = get_storage()
+    if part == "video":
+        if (manual.source_kind or "video") == "document":
+            raise HTTPException(status_code=404, detail="このマニュアルには動画がありません（文書から作成）")
+        job = db.get(Job, manual.job_id)
+        video = db.get(Video, job.video_id) if job is not None else None
+        if video is None or not storage.exists(video.storage_key):
+            raise HTTPException(status_code=404, detail="動画が見つかりません")
+        key = video.storage_key
+        media = mimetypes.guess_type(video.filename or "")[0] or mimetypes.guess_type(key)[0] or "video/mp4"
+    elif part.startswith("frame-"):
+        try:
+            fid = uuid.UUID(part[len("frame-"):])
+        except ValueError:
+            raise HTTPException(status_code=404, detail="画像が見つかりません") from None
+        frame = db.execute(
+            select(Frame)
+            .join(ManualStep, Frame.step_id == ManualStep.id)
+            .join(ManualSection, ManualStep.section_id == ManualSection.id)
+            .where(Frame.id == fid, ManualSection.manual_id == manual.id)
+        ).scalar_one_or_none()
+        if frame is None:
+            raise HTTPException(status_code=404, detail="画像が見つかりません")
+        key = frame.storage_key_annotated or frame.storage_key_raw
+        if not key or not storage.exists(key):
+            raise HTTPException(status_code=404, detail="画像が見つかりません")
+        media = mimetypes.guess_type(key)[0] or "image/png"
+    else:
+        raise HTTPException(status_code=404, detail="not found")
+
+    size = storage.size(key)
+    fh = storage.open(key)
+
+    def _iter():
+        try:
+            while True:
+                chunk = fh.read(1024 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            fh.close()
+
+    return StreamingResponse(_iter(), media_type=media, headers={
+        "Content-Length": str(size), "Cache-Control": "private, no-store",
+    })
+
+
 @router.get("/{manual_id}/video", response_model=ManualVideoOut)
 def get_manual_video(
     manual_id: uuid.UUID,
@@ -136,6 +210,9 @@ def get_manual_video(
 ) -> ManualVideoOut:
     """Source-video playback info for the web viewer (URL + dimensions/duration)."""
     manual = _guard_read(db, manual_id, user)
+    # 文書から作ったマニュアルには動画が無い（元の文書を動画として返さない）
+    if (manual.source_kind or "video") == "document":
+        raise HTTPException(status_code=404, detail="このマニュアルには動画がありません（文書から作成）")
 
     job = db.get(Job, manual.job_id)
     video = db.get(Video, job.video_id) if job is not None else None
@@ -230,7 +307,7 @@ def patch_step(
     step_id: uuid.UUID,
     body: StepPatch,
     db: Session = Depends(get_db),
-    user: AppUser | None = Depends(optional_user),
+    user: AppUser = Depends(require_user),
 ) -> StepOut:
     manual = _guard_read(db, manual_id, user)
     if not can_edit_manual(manual, user):
@@ -576,6 +653,13 @@ def _analysis_generate_kaizen(manual: Manual, step_times: list[dict], total_cycl
     return out
 
 
+def _analysis_empty_status(llm_ready: bool, ai_allowed: bool) -> str:
+    """提案が空のときの理由。AI を使えない人には、サーバーの設定の話を出さない（not_allowed）。"""
+    if not ai_allowed:
+        return "not_allowed"
+    return "empty" if llm_ready else "llm_unavailable"
+
+
 def _cost_jpy(duration_sec: float | None, rate: int) -> int | None:
     if duration_sec is None:
         return None
@@ -598,22 +682,25 @@ def get_manual_analysis(
     storage = get_storage()
     cache_key = output_analysis_key(str(manual_id))
     llm_ready = _HAVE_ANTHROPIC and bool(settings.ANTHROPIC_API_KEY)
+    # ログイン必須化：この入口は共有ページ用に公開のまま。AI（時短・品質の提案）を
+    # 呼べるのは、このマニュアルの会社の人だけ（can_use_ai_for_manual）。それ以外の人
+    # （ログインなし・他社・会社の無いマニュアル）には、キャッシュ（古い版でも）か、
+    # AI なしの作業時間の計算だけを返す。断らない（共有ページは今までどおり 200）。
+    head = db.get(Manual, manual_id)
+    ai_allowed = head is not None and can_use_ai_for_manual(head, user)
+    ai_on = llm_ready and ai_allowed
     cached = _read_json_artifact(storage, cache_key)
-    # Serve the cache, EXCEPT when the LLM is available and the cache is
-    # stale — no suggestions yet, or a pre-quality-lens artifact (version<2).
-    # Then regenerate so the analysis self-heals once ANTHROPIC_API_KEY is
-    # configured or after an engine upgrade (no manual cache purge needed).
+    # Serve the cache, EXCEPT when the LLM is usable by this caller and the
+    # cache is stale — no suggestions yet, or a pre-quality-lens artifact
+    # (version<2). Then regenerate so the analysis self-heals once
+    # ANTHROPIC_API_KEY is configured or after an engine upgrade.
     if isinstance(cached, dict) and cached.get("steps"):
         fresh = cached.get("version", 1) >= 2 and cached.get("suggestions")
-        if fresh or not llm_ready:
-            # Old artifacts predate suggestions_status — derive it at read time
-            # so the UI can explain WHY suggestions are absent instead of
-            # silently hiding the section.
-            if not cached.get("suggestions_status"):
-                cached["suggestions_status"] = (
-                    "ok" if cached.get("suggestions")
-                    else ("empty" if llm_ready else "llm_unavailable")
-                )
+        if fresh or not ai_on:
+            if not cached.get("suggestions"):
+                cached["suggestions_status"] = _analysis_empty_status(llm_ready, ai_allowed)
+            elif not cached.get("suggestions_status"):
+                cached["suggestions_status"] = "ok"
             return AnalysisOut.model_validate(cached)
 
     stmt = (
@@ -646,11 +733,15 @@ def get_manual_analysis(
     for r in step_times:
         r["cost_jpy"] = _cost_jpy(r["duration_sec"], rate)
 
-    suggestions = _analysis_generate_kaizen(manual, step_times, total_cycle) if known else []
-    if not known or not llm_ready:
-        status = "llm_unavailable"
+    suggestions = (
+        _analysis_generate_kaizen(manual, step_times, total_cycle) if (known and ai_on) else []
+    )
+    if suggestions:
+        status = "ok"
+    elif not known:
+        status = "llm_unavailable" if ai_allowed else "not_allowed"
     else:
-        status = "ok" if suggestions else "empty"
+        status = _analysis_empty_status(llm_ready, ai_allowed)
     # Cycle-time math counts only the speed lens (quality gains are qualitative).
     savings_total = round(
         sum(s["expected_savings_sec"] for s in suggestions if s.get("kind") != "quality"), 1
@@ -673,7 +764,8 @@ def get_manual_analysis(
 
     # Cache the artifact (best-effort; never fail the request on a write error).
     # Skip the write when suggestions came back empty despite an available LLM
-    # (transient failure) — the next request should retry, not pin the miss.
+    # (transient failure, OR a caller who may not use AI) — the next request by
+    # the manual's company should generate, not be pinned to the empty result.
     if analysis["suggestions"] or not llm_ready:
         try:
             storage.save_bytes(
@@ -929,7 +1021,7 @@ def _translate_manual(manual: Manual, lang: str, analysis: dict | None = None) -
         "You are a professional technical translator for blue-collar work manuals "
         "(manufacturing, logistics, construction, food prep, cleaning, maintenance). "
         f"Translate every user-visible string into the target language "
-        f"(language code: {lang}). PRESERVE the document structure exactly (same "
+        f"(language: {language_name(lang)}; code: {lang}). PRESERVE the document structure exactly (same "
         "number of sections, steps, glossary, label keys, and analysis entries, in "
         "the same order). In the 'labels' object translate each VALUE but keep each "
         "KEY unchanged, and keep the placeholders {model} and {rate} literally. "
@@ -950,7 +1042,7 @@ def _translate_manual(manual: Manual, lang: str, analysis: dict | None = None) -
                     "role": "user",
                     "content": (
                         "Translate the user-visible strings in this manual JSON "
-                        f"into language '{lang}', preserving structure:\n\n"
+                        f"into {language_name(lang)} (code '{lang}'), preserving structure:\n\n"
                         + source_json
                     ),
                 }
@@ -982,8 +1074,18 @@ def _translate_manual(manual: Manual, lang: str, analysis: dict | None = None) -
     return data
 
 
+def _ai_deny(manual: Manual, user: AppUser | None) -> tuple[int, str] | None:
+    """まだ訳していない言語を AI で作ってよいか（ログイン必須化）。だめなら (状態, 文)。"""
+    if can_use_ai_for_manual(manual, user):
+        return None
+    if user is None:
+        return (401, "まだ訳していない言語です。ログインすると翻訳を作れます（訳し終わった言語は、ログインなしで見られます）。")
+    return (403, "この言語はまだ訳されていません。翻訳を作れるのは、このマニュアルの会社の人だけです。")
+
+
 def _ensure_translation(
-    storage, db: Session, manual_id: uuid.UUID, lang: str, refresh: bool = False
+    storage, db: Session, manual_id: uuid.UUID, lang: str, refresh: bool = False,
+    deny: tuple[int, str] | None = None,
 ) -> dict:
     """Return the (cached or freshly produced+cached) translation dict for lang.
 
@@ -995,6 +1097,9 @@ def _ensure_translation(
     cached = _read_json_artifact(storage, cache_key)
     if isinstance(cached, dict) and not refresh:
         return cached
+    # 訳し終わっていない（または訳し直し）→ AI の費用がかかる。使えない人には分かる言葉で断る
+    if deny is not None and lang != "ja":
+        raise HTTPException(status_code=deny[0], detail=deny[1])
 
     stmt = (
         select(Manual)
@@ -1045,7 +1150,9 @@ def translate_manual(
     if refresh and not can_edit_manual(manual, user):
         raise HTTPException(status_code=403, detail="翻訳し直しは直す権限のある人だけができます")
     storage = get_storage()
-    translated = _ensure_translation(storage, db, manual_id, lang, refresh=refresh)
+    translated = _ensure_translation(
+        storage, db, manual_id, lang, refresh=refresh, deny=_ai_deny(manual, user)
+    )
     out = TranslationOut.model_validate(translated)
     out.current_revision = manual.revision or 1
     out.source_revision = int(translated.get("source_revision") or 1)
@@ -1094,7 +1201,7 @@ def export_manual(
         if not storage.exists(key):
             # Ensure the translation JSON exists first (needs the LLM). This
             # raises 503 if ANTHROPIC_API_KEY is unset, or 404 if manual gone.
-            _ensure_translation(storage, db, manual_id, lang)
+            _ensure_translation(storage, db, manual_id, lang, deny=_ai_deny(manual, user))
             try:
                 enqueue_translated_render(str(manual_id), lang)
             except Exception as exc:  # noqa: BLE001 - queue unreachable

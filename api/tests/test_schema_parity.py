@@ -28,6 +28,20 @@ _FORBIDDEN = [
 ]
 
 
+# 追加のみの決まりの、名指しの例外（理由つき）。ほかの DROP は今までどおり落ちる。
+# 019: 社員番号の一意を「全体」から「会社の中」へ置き換えるため、古い索引だけを外す（行・列は消さない）。
+#      会社の中の一意（uq_learners_tenant_code）を先に作る順番にしてあり、途中で止まっても重なりは防げる。
+_ALLOWED_DROPS = {"DROP INDEX IF EXISTS uq_learners_code"}
+# 019 で置き換えたため、起動時の DDL にはもう入れない 009 の文（毎回作って外すのを避ける）
+_REPLACED_STATEMENTS = {"CREATE UNIQUE INDEX IF NOT EXISTS uq_learners_code ON learners(code)"}
+
+
+def _without_allowed_drops(sql: str) -> str:
+    for stmt in _ALLOWED_DROPS:
+        sql = sql.replace(stmt, "")
+    return sql
+
+
 def _strip_comments(sql: str) -> str:
     return "\n".join(line.split("--", 1)[0] for line in sql.splitlines())
 
@@ -110,7 +124,7 @@ def test_migration_statements_are_in_bootstrap_ddl():
         problems += [
             f"{path.name}: {s[:80]}"
             for s in _statements(path.read_text(encoding="utf-8"))
-            if s not in ddl
+            if s not in ddl and s not in {_norm(x) for x in _REPLACED_STATEMENTS}
         ]
     assert not problems, f"migration の文が bootstrap._DDL にありません: {problems}"
 
@@ -127,7 +141,7 @@ def test_parity_checker_detects_drift():
 
 
 def test_bootstrap_ddl_statements_are_idempotent():
-    for stmt in _statements(_ddl()):
+    for stmt in _statements(_without_allowed_drops(_ddl())):
         assert re.match(
             r"(CREATE (TABLE|INDEX|UNIQUE INDEX|EXTENSION) IF NOT EXISTS|ALTER TABLE \w+ ADD COLUMN IF NOT EXISTS)",
             stmt,
@@ -137,7 +151,7 @@ def test_bootstrap_ddl_statements_are_idempotent():
 
 @pytest.mark.parametrize("path", _migration_files(), ids=lambda p: p.name)
 def test_migrations_are_additive_only(path):
-    body = _strip_comments(path.read_text(encoding="utf-8"))
+    body = _without_allowed_drops(_strip_comments(path.read_text(encoding="utf-8")))
     for pat in _FORBIDDEN:
         assert not pat.search(body), f"{path.name} に追加以外の変更があります: {pat.pattern}"
     for stmt in _statements(body):
@@ -149,7 +163,7 @@ def test_migrations_are_additive_only(path):
 
 
 def test_bootstrap_ddl_is_additive_only():
-    body = _strip_comments(_ddl())
+    body = _without_allowed_drops(_strip_comments(_ddl()))
     for pat in _FORBIDDEN:
         assert not pat.search(body), f"bootstrap._DDL に追加以外の変更があります: {pat.pattern}"
 
@@ -193,3 +207,16 @@ def test_schema_sql_has_migration_tables():
                 if col not in schema.get(table, set()):
                     problems.append(f"{path.name}: {table}.{col} が schema.sql にない")
     assert not problems, problems
+
+
+def test_only_the_named_drop_is_allowed():
+    """名指しの例外は 019 の1文だけ。ほかの DROP は今までどおり落ちる（例外が広がらない）。"""
+    assert _without_allowed_drops("DROP INDEX IF EXISTS uq_learners_code;") == ";"
+    other = _without_allowed_drops("DROP INDEX IF EXISTS idx_centers_tenant;")
+    assert any(p.search(other) for p in _FORBIDDEN)
+    body = (MIGRATIONS_DIR / "019_tenant_ops_learning.sql").read_text(encoding="utf-8")
+    stmts = _statements(body)
+    # 会社の中の一意を作ってから、全体の一意を外す（途中で止まっても重なりを防ぐ索引が残る）
+    create = next(i for i, x in enumerate(stmts) if "uq_learners_tenant_code" in x)
+    drop = next(i for i, x in enumerate(stmts) if x.startswith("DROP INDEX"))
+    assert create < drop

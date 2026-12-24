@@ -30,3 +30,9 @@ opencv-python-headless==4.10.0.84
 pyyaml==6.0.2
 # QR code for the hosted web manual (embedded as a data URI in PDF/HTML).
 qrcode[pil]==7.4.2
+# 文書（PDF・Word・Excel・PowerPoint）からマニュアルを作る。どれも商用で使える許諾。
+# PyMuPDF は AGPL なので使わない。LibreOffice も足さない（docs/QA_AND_DOC_IMPORT.md）。
+pypdfium2==5.16.0
+python-docx==1.2.0
+openpyxl==3.1.5
+python-pptx==1.0.2

@@ -2,11 +2,22 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import StageStepper from "@/components/StageStepper";
 import JobErrorPanel from "@/components/JobErrorPanel";
 import { retryJob, subscribeJob } from "@/lib/api";
 import type { Job } from "@/lib/types";
+
+/** 文書から作るとき（。/import から ?doc=1 で来る）の段の名前 */
+const DOC_STATUS_LABEL: Record<string, string> = {
+  queued: "順番待ち",
+  extracting: "文書を読み取り中",
+  structuring: "手順に分けています",
+  annotating: "写真・図を手順に付けています",
+  rendering: "マニュアルを仕上げ中",
+  done: "できました",
+  failed: "読み取れませんでした",
+};
 
 const STATUS_LABEL: Record<string, string> = {
   queued: "順番待ち",
@@ -22,6 +33,8 @@ const STATUS_LABEL: Record<string, string> = {
 
 export default function JobPage({ params }: { params: { id: string } }) {
   const router = useRouter();
+  const sp = useSearchParams();
+  const isDoc = sp.get("doc") === "1";
   const jobId = params.id;
   const [job, setJob] = useState<Job | null>(null);
   const [manualId, setManualId] = useState<string | null>(null);
@@ -73,29 +86,32 @@ export default function JobPage({ params }: { params: { id: string } }) {
   // 完成 & manual_id 判明で自動遷移。
   useEffect(() => {
     if (job?.status === "done" && manualId) {
-      const t = setTimeout(() => router.push(`/manuals/${manualId}`), 1200);
+      // 文書から作ったものは、元の文書と並べて確かめる画面へ
+      const to = isDoc ? `/manuals/${manualId}/source` : `/manuals/${manualId}`;
+      const t = setTimeout(() => router.push(to), 1200);
       return () => clearTimeout(t);
     }
-  }, [job?.status, manualId, router]);
+  }, [job?.status, manualId, router, isDoc]);
 
   const status = job?.status ?? "queued";
   const pct = job?.progress_pct ?? 0;
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
-      <h1 className="text-2xl font-black text-heading">マニュアルを生成中</h1>
+      <h1 className="text-2xl font-black text-heading">{isDoc ? "文書からマニュアルを作成中" : "マニュアルを生成中"}</h1>
       <p className="mt-2 text-sm text-slate-600">
-        作業動画を解析し、図解マニュアルを自動生成しています。
-        この画面は開いたままでお待ちください（数分〜数十分かかる場合があります）。
+        {isDoc
+          ? "文書を読み取り、手順に分けて、写真・図を手順に付けています。この画面は開いたままでお待ちください（たいてい1〜3分です）。"
+          : "作業動画を解析し、図解マニュアルを自動生成しています。この画面は開いたままでお待ちください（数分〜数十分かかる場合があります）。"}
       </p>
 
       <div className="mt-8 card p-6">
-        <StageStepper status={status} progressPct={pct} />
+        <StageStepper status={status} progressPct={pct} kind={isDoc ? "document" : "video"} />
 
         <div className="mt-6">
           <div className="flex items-center justify-between text-sm">
             <span className="font-bold text-heading">
-              {STATUS_LABEL[status] ?? status}
+              {(isDoc ? DOC_STATUS_LABEL : STATUS_LABEL)[status] ?? status}
             </span>
             <span className="text-slate-500">{pct}%</span>
           </div>
@@ -122,10 +138,10 @@ export default function JobPage({ params }: { params: { id: string } }) {
           </p>
           {manualId ? (
             <Link
-              href={`/manuals/${manualId}`}
+              href={isDoc ? `/manuals/${manualId}/source` : `/manuals/${manualId}`}
               className="btn-primary mt-4 no-underline"
             >
-              マニュアルを開く
+              {isDoc ? "元の文書と並べて確かめる" : "マニュアルを開く"}
             </Link>
           ) : (
             <p className="mt-3 text-sm text-slate-500">
@@ -149,7 +165,7 @@ export default function JobPage({ params }: { params: { id: string } }) {
                 setRetryError(null);
                 try {
                   const r = await retryJob(jobId);
-                  router.push(`/jobs/${r.job_id}`);
+                  router.push(`/jobs/${r.job_id}${isDoc ? "?doc=1" : ""}`);
                 } catch (e) {
                   setRetryError(
                     e instanceof Error ? e.message : "やり直しを始められませんでした",
@@ -158,9 +174,11 @@ export default function JobPage({ params }: { params: { id: string } }) {
                 }
               }}
             >
-              {retrying ? "やり直しを始めています…" : "🔁 同じ動画でやり直す"}
+              {retrying ? "やり直しを始めています…" : isDoc ? "🔁 同じ文書でやり直す" : "🔁 同じ動画でやり直す"}
             </button>
-            <span className="text-xs text-slate-500">アップロードし直す必要はありません。</span>
+            <span className="text-xs text-slate-500">
+              {isDoc ? "パスワード付き・壊れた文書は、直したファイルを入れ直してください。" : "アップロードし直す必要はありません。"}
+            </span>
           </div>
           {retryError && <p className="mt-2 text-xs font-bold text-safety">{retryError}</p>}
         </div>

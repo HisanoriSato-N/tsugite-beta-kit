@@ -12,15 +12,22 @@ log = logging.getLogger("logimanual.rerender")
 
 
 def _read_json(storage, key: str) -> Optional[Dict]:
+    """保存した JSON（作業分析など）を読む。無ければ None。
+
+    保存の部品（LocalStorage・S3Storage）には get_bytes しか無い。前は exists・open を呼んでいて
+    いつも AttributeError → None になり、作り直した PDF・MD・HTML から作業時間・コスト分析が消えていた。
+    """
     try:
-        if not storage.exists(key):
-            return None
-        with storage.open(key) as fh:
-            data = json.loads(fh.read().decode("utf-8"))
-        return data if isinstance(data, dict) else None
-    except Exception:  # noqa: BLE001
-        log.warning("failed to read %s", key, exc_info=True)
+        raw = storage.get_bytes(key)
+    except Exception:  # noqa: BLE001 - まだ作っていない（無い）ときは静かに None
+        log.info("no stored json at %s", key)
         return None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        log.warning("failed to parse %s", key, exc_info=True)
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def rerender(manual_id: str) -> Dict[str, str]:

@@ -27,10 +27,20 @@ def render_translated_manual(manual_id: str, lang: str) -> dict:
 def rerender_manual(manual_id: str) -> dict:
     """RQ job: 編集・対話の直しの後に、日本語版の PDF・MD・HTML を今の DB の中身で作り直す。
 
-    API が保存のたびに ``rr:{manual_id}`` の id で積む（同じものは重ねない）。
+    。API が保存のたびに ``rr-{manual_id}`` の id で積む（「:」は RQ 2.0 が読めないので使わない）（同じものは重ねない）。
     書き出し先は生成時と同じ安定キー（outputs/{id}/manual.{md,html,pdf}）なので、
     共有済みのダウンロード URL はそのまま新しい中身を返す。
     """
     from .rerender import rerender
 
     return rerender(manual_id)
+
+
+def import_document(job_id: str) -> str:
+    """RQ job: 文書（PDF・Word・Excel・PowerPoint）から図つきのマニュアルを作る。
+
+    API の POST /documents/import が積む。中身は logimanual/docimport/importer.py。
+    """
+    from .docimport.importer import import_document as _import
+
+    return _import(job_id)

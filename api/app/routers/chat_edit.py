@@ -1,4 +1,4 @@
-"""対話で直す（箇所を選んで頼む）— 第1版（設計は docs/CHAT_EDIT_DESIGN.md）。
+"""対話で直す（箇所を選んで頼む）— 第1版。
 
 流れ：
   1. 手順カードを選んで「ここをこう直して」と頼む（POST /manuals/{id}/edit-proposals）
@@ -27,10 +27,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import platform_core as pc
-from ..auth import optional_user
+from ..auth import require_user
 from ..config import settings
 from ..db import AppUser, EditProposal, ManualStep, get_db
-from .library import load_editable, load_readable
+from .library import load_editable
 
 log = logging.getLogger("logimanual.api.chat_edit")
 
@@ -207,7 +207,7 @@ def create_proposal(
     manual_id: uuid.UUID,
     body: ProposalIn,
     db: Session = Depends(get_db),
-    user: AppUser | None = Depends(optional_user),
+    user: AppUser = Depends(require_user),
 ) -> ProposalOut:
     manual = load_editable(db, manual_id, user)
     step = db.get(ManualStep, body.target_id)
@@ -253,9 +253,9 @@ def create_proposal(
 def list_proposals(
     manual_id: uuid.UUID,
     db: Session = Depends(get_db),
-    user: AppUser | None = Depends(optional_user),
+    user: AppUser = Depends(require_user),
 ) -> List[ProposalOut]:
-    manual = load_readable(db, manual_id, user)
+    manual = load_editable(db, manual_id, user)  # 変更案は直せる人だけが見る
     rows = db.execute(
         select(EditProposal)
         .where(EditProposal.manual_id == manual.id)
@@ -276,7 +276,7 @@ def _load_proposal(db: Session, proposal_id: uuid.UUID) -> EditProposal:
 def apply_proposal(
     proposal_id: uuid.UUID,
     db: Session = Depends(get_db),
-    user: AppUser | None = Depends(optional_user),
+    user: AppUser = Depends(require_user),
 ) -> ProposalOut:
     """変更案を本体に反映する（人の操作）。直す前の中身を版として残し、版を1つ上げる。"""
     p = _load_proposal(db, proposal_id)
@@ -306,7 +306,7 @@ def apply_proposal(
 def reject_proposal(
     proposal_id: uuid.UUID,
     db: Session = Depends(get_db),
-    user: AppUser | None = Depends(optional_user),
+    user: AppUser = Depends(require_user),
 ) -> ProposalOut:
     p = _load_proposal(db, proposal_id)
     manual = load_editable(db, p.manual_id, user)

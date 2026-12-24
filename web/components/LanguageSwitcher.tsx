@@ -1,18 +1,13 @@
 "use client";
 
 import type { TranslationLang } from "@/lib/types";
+import { LANGS, langOptionLabel } from "@/lib/languages";
 
-export const LANG_OPTIONS: { code: TranslationLang; label: string }[] = [
-  { code: "ja", label: "日本語" },
-  { code: "en", label: "English" },
-  { code: "zh", label: "中文" },
-  { code: "vi", label: "Tiếng Việt" },
-  { code: "pt", label: "Português" },
-  { code: "id", label: "Bahasa" },
-  { code: "th", label: "ไทย" },
-  { code: "ko", label: "한국어" },
-  { code: "es", label: "Español" },
-];
+// 日本語＋20言語（lib/languages.ts）。選んだときだけ、その言語を1回だけ訳して保存する。
+export const LANG_OPTIONS: { code: TranslationLang; label: string }[] = LANGS.map((l) => ({
+  code: l.code,
+  label: langOptionLabel(l),
+}));
 
 interface LanguageSwitcherProps {
   value: TranslationLang;

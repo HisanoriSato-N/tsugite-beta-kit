@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from ..config import settings
+from .. import tenancy
 from ..db import (
     Activity,
     Center,
@@ -145,7 +146,8 @@ def _resolve_std(payload) -> tuple[float, float, float]:
 # --------------------------------------------------------------------------
 @router.post("/centers", response_model=CenterOut, status_code=201)
 def create_center(body: CenterCreate, db: Session = Depends(get_db)) -> CenterOut:
-    center = Center(name=body.name, hourly_rate_jpy=body.hourly_rate_jpy)
+    center = Center(name=body.name, hourly_rate_jpy=body.hourly_rate_jpy,
+                    tenant_id=tenancy.require_tenant(db))  # 作った人の会社のセンター
     db.add(center)
     db.commit()
     db.refresh(center)
@@ -154,7 +156,10 @@ def create_center(body: CenterCreate, db: Session = Depends(get_db)) -> CenterOu
 
 @router.get("/centers", response_model=list[CenterOut])
 def list_centers(db: Session = Depends(get_db)) -> list[CenterOut]:
-    rows = db.execute(select(Center).order_by(Center.created_at.desc())).scalars().all()
+    rows = db.execute(
+        select(Center).where(Center.tenant_id == tenancy.require_tenant(db))  # 自分の会社だけ
+        .order_by(Center.created_at.desc())
+    ).scalars().all()
     return [CenterOut.model_validate(c) for c in rows]
 
 
@@ -167,7 +172,7 @@ def get_center(center_id: uuid.UUID, db: Session = Depends(get_db)) -> CenterOut
 def delete_center(center_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
     """センターを削除する（配下の活動/費目/見積もり/WMS/棚も FK CASCADE で削除）。"""
     center = db.get(Center, center_id)
-    if center is not None:
+    if center is not None and tenancy.in_own_center(db, center.id):  # 他社のセンターは「無いもの」と同じ
         db.delete(center)
         db.commit()
 
@@ -218,7 +223,9 @@ def create_activity(
         allowance_pct=allowance,
         std_sec=std,
         material_cost_jpy=body.material_cost_jpy,
-        source_manual_id=body.source_manual_id,
+        # 元のマニュアルは自分の会社のものだけ（他社・会社なしは 404）
+        source_manual_id=(tenancy.own_manual(db, body.source_manual_id).id
+                          if body.source_manual_id is not None else None),
         driver_json=(body.drivers.model_dump(exclude_none=True) or None) if body.drivers else None,
     )
     db.add(activity)
@@ -245,9 +252,9 @@ def _changed(before, after) -> bool:
 def patch_activity(
     activity_id: uuid.UUID, body: ActivityPatch, db: Session = Depends(get_db)
 ) -> ActivityOut:
-    activity = db.get(Activity, activity_id)
-    if activity is None:
-        raise HTTPException(status_code=404, detail="作業が見つかりません。画面を読み込み直してください。")
+    activity = tenancy.owned_via_center(
+        db, db.get(Activity, activity_id), "作業が見つかりません。画面を読み込み直してください。"
+    )
     data = body.model_dump(exclude_unset=True)
     data.pop("replace_code", None)
     if "code" in data:
@@ -298,7 +305,7 @@ def patch_activity(
 @router.delete("/activities/{activity_id}", status_code=204, response_model=None)
 def delete_activity(activity_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
     activity = db.get(Activity, activity_id)
-    if activity is not None:
+    if activity is not None and tenancy.in_own_center(db, activity.center_id):
         db.delete(activity)
         db.commit()
 
@@ -317,6 +324,7 @@ def seed_activity_from_manual(
     最初のステップ開始）。余裕率は normal(20%) 既定で std_sec を導出する。
     """
     _get_center(db, center_id)
+    tenancy.own_manual(db, manual_id, "manual not found")  # 自分の会社のマニュアルだけ
     stmt = (
         select(Manual)
         .where(Manual.id == manual_id)
@@ -401,7 +409,7 @@ def create_cost_pool(
 @router.delete("/cost-pools/{pool_id}", status_code=204, response_model=None)
 def delete_cost_pool(pool_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
     pool = db.get(CostPool, pool_id)
-    if pool is not None:
+    if pool is not None and tenancy.in_own_center(db, pool.center_id):
         db.delete(pool)
         db.commit()
 
@@ -596,8 +604,7 @@ def get_quote(quote_id: uuid.UUID, db: Session = Depends(get_db)) -> QuoteOut:
     quote = db.execute(
         select(Quote).where(Quote.id == quote_id).options(selectinload(Quote.lines))
     ).scalar_one_or_none()
-    if quote is None:
-        raise HTTPException(status_code=404, detail="見積もりが見つかりません")
+    tenancy.owned_via_center(db, quote, "見積もりが見つかりません")
     return _quote_rows_to_out(db, [quote])[0]
 
 
@@ -817,9 +824,7 @@ def list_wms_imports(center_id: uuid.UUID, db: Session = Depends(get_db)) -> lis
 
 @router.get("/wms-imports/{import_id}", response_model=WmsImportOut)
 def get_wms_import(import_id: uuid.UUID, db: Session = Depends(get_db)) -> WmsImportOut:
-    imp = db.get(WmsImport, import_id)
-    if imp is None:
-        raise HTTPException(status_code=404, detail="取込が見つかりません")
+    imp = tenancy.owned_via_center(db, db.get(WmsImport, import_id), "取込が見つかりません")
     return _wms_import_out(imp)
 
 
@@ -851,9 +856,7 @@ def create_location(
 def patch_location(
     location_id: uuid.UUID, body: LocationPatch, db: Session = Depends(get_db)
 ) -> LocationOut:
-    loc = db.get(Location, location_id)
-    if loc is None:
-        raise HTTPException(status_code=404, detail="棚が見つかりません")
+    loc = tenancy.owned_via_center(db, db.get(Location, location_id), "棚が見つかりません")
     for field_name, value in body.model_dump(exclude_unset=True).items():
         if value is not None:
             setattr(loc, field_name, value)
@@ -865,7 +868,7 @@ def patch_location(
 @router.delete("/locations/{location_id}", status_code=204, response_model=None)
 def delete_location(location_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
     loc = db.get(Location, location_id)
-    if loc is not None:
+    if loc is not None and tenancy.in_own_center(db, loc.center_id):
         db.delete(loc)
         db.commit()
 

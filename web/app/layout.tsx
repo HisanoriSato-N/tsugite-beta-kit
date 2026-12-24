@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import FeatureBadge from "@/components/ops/FeatureBadge";
 import HeaderMenu from "@/components/HeaderMenu";
+import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import HeaderAuth from "@/components/HeaderAuth";
+import HeaderCreateButton from "@/components/HeaderCreateButton";
 import BrandMark from "@/components/BrandMark";
 import ThumbCaptureButton from "@/components/ThumbCaptureButton";
 import { OPS_TABS } from "@/lib/opsNav";
+import { LOCAL_MODE } from "@/lib/localMode";
 import "./globals.css";
 
 // 物流改善メニュー（オプション）を出すか。ビルド時の NEXT_PUBLIC_SHOW_OPS（.env の SHOW_OPS_MENU）で切り替える。
@@ -38,6 +41,7 @@ export default function RootLayout({
   return (
     <html lang="ja">
       <body>
+        <ServiceWorkerRegister />
         <div className="flex min-h-screen flex-col">
           <header className="border-b border-slate-200 bg-white">
             <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-2">
@@ -66,7 +70,7 @@ export default function RootLayout({
                 >
                   📚 マニュアル一覧
                 </Link>
-                {/* オプション：物流改善（全 ops ページ＋受講管理）。.env の SHOW_OPS_MENU=0 で隠せる（TP-BH16-01） */}
+                {/* オプション：物流改善（全 ops ページ＋受講管理）。項目を押す・ページが変わると閉じる（TP-BH16-01） */}
                 {SHOW_OPS ? (
                 <HeaderMenu label={<>オプション <span className="text-xs">▾</span></>}>
                     <p className="px-2 pb-1 text-[11px] font-bold text-slate-400">
@@ -100,8 +104,26 @@ export default function RootLayout({
                         </Link>
                       </li>
                       <li className="sm:hidden">
-                        <Link href="/login" className="block rounded px-2 py-3 text-heading no-underline hover:bg-slate-50">
-                          ログイン・会社の管理
+                        <Link href="/import" className="block rounded px-2 py-3 font-bold text-opbox-bar no-underline hover:bg-slate-50">
+                          文書（PDF・Word など）から作る
+                        </Link>
+                      </li>
+                      {/* 手元モードではログイン・会社の管理は無い */}
+                      {!LOCAL_MODE && (
+                        <li className="sm:hidden">
+                          <Link href="/login" className="block rounded px-2 py-3 text-heading no-underline hover:bg-slate-50">
+                            ログイン・会社の管理
+                          </Link>
+                        </li>
+                      )}
+                      <li>
+                        <Link href="/offline" className="block rounded px-2 py-3 text-heading no-underline hover:bg-slate-50">
+                          📥 端末に保存したマニュアル
+                        </Link>
+                      </li>
+                      <li>
+                        <Link href="/insights" className="block rounded px-2 py-3 text-heading no-underline hover:bg-slate-50">
+                          🔎 検索の記録（管理者）
                         </Link>
                       </li>
                     </ul>
@@ -112,12 +134,7 @@ export default function RootLayout({
                 </HeaderMenu>
                 ) : null}
                 <HeaderAuth />
-                <Link
-                  href="/upload"
-                  className="btn-primary hidden no-underline sm:inline-flex"
-                >
-                  🎥 撮って作る
-                </Link>
+                <HeaderCreateButton />
               </nav>
             </div>
           </header>

@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import math
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from . import local_mode
+from .auth import require_manager
 from .config import settings
 from .routers import (
     auth_routes,
@@ -29,6 +31,9 @@ from .routers import (
     ops_quotes,
     projects,
     uploads,
+    documents,
+    qa_routes,
+    insights_routes,
 )
 from .storage import LocalStorage, get_storage
 
@@ -58,11 +63,27 @@ async def _validation_error(_request: Request, exc: RequestValidationError) -> J
 
 @app.on_event("startup")
 def _startup_migrations() -> None:
+    # 手元モード（TSUGITE_LOCAL_MODE=1）で公開用の設定があれば、DB に触る前に起動を止める
+    if local_mode.enabled():
+        local_mode.check_safe_or_raise()
     # 新機能テーブル（物流ABC見積もり・WMS・スロッティング）を冪等作成。
     # Postgres 稼働時のみ実行し、失敗しても起動は止めない（bootstrap 内で保証）。
     from .bootstrap import run_startup_migrations
 
     run_startup_migrations()
+    # 手元モード：このパソコンの会社と管理者を用意し、このパソコンのデータをまとめる
+    local_mode.on_startup()
+
+
+@app.middleware("http")
+async def _local_mode_guard(request: Request, call_next):
+    """手元モードのときだけ：Host は localhost・127.0.0.1・compose の中の名前だけ、変更は同じパソコンの画面からだけ。"""
+    if local_mode.enabled():
+        why = local_mode.request_refusal(request.method, request.headers)
+        if why:
+            status = 400 if "接続" in why else 403
+            return JSONResponse(status_code=status, content={"detail": why})
+    return await call_next(request)
 
 
 app.add_middleware(
@@ -74,21 +95,27 @@ app.add_middleware(
 )
 
 # Routers mounted under /api (each router carries its own sub-prefix).
+# ログイン必須化：管理の画面（projects・ops・forecast）は、読むのはログインした人、
+# 変えるのは管理者・作る人だけ（auth.require_manager）。learning は受講者リンクの入口だけ公開（learning.py）。
+_MANAGER = [Depends(require_manager)]
 app.include_router(uploads.router, prefix="/api")
 app.include_router(jobs.router, prefix="/api")
 # 一覧・検索（/manuals, /manuals/facets）は /{manual_id} より先に登録する
 app.include_router(library.router, prefix="/api")
 app.include_router(manuals.router, prefix="/api")
 app.include_router(chat_edit.router, prefix="/api")
+app.include_router(qa_routes.router, prefix="/api")
+app.include_router(insights_routes.router, prefix="/api")
+app.include_router(documents.router, prefix="/api")
 app.include_router(auth_routes.router, prefix="/api")
 app.include_router(auth_routes.admin_router, prefix="/api")
-app.include_router(projects.router, prefix="/api")
-app.include_router(ops.router, prefix="/api")
-app.include_router(ops_demo.router, prefix="/api")
-app.include_router(ops_quotes.router, prefix="/api")
-app.include_router(ops_costing.router, prefix="/api")
-app.include_router(ops_analytics.router, prefix="/api")
-app.include_router(forecast.router, prefix="/api")
+app.include_router(projects.router, prefix="/api", dependencies=_MANAGER)
+app.include_router(ops.router, prefix="/api", dependencies=_MANAGER)
+app.include_router(ops_demo.router, prefix="/api", dependencies=_MANAGER)
+app.include_router(ops_quotes.router, prefix="/api", dependencies=_MANAGER)
+app.include_router(ops_costing.router, prefix="/api", dependencies=_MANAGER)
+app.include_router(ops_analytics.router, prefix="/api", dependencies=_MANAGER)
+app.include_router(forecast.router, prefix="/api", dependencies=_MANAGER)
 app.include_router(learning.router, prefix="/api")
 
 

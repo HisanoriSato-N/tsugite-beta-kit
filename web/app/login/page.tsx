@@ -6,6 +6,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { safeNext } from "@/lib/authGate";
+import { LOCAL_MODE, LOCAL_NOTICE, LOCAL_SHARED_PC_NOTICE } from "@/lib/localMode";
 import { ApiError, addMember, cachedMe, getMe, listMembers, login, logout, signup } from "@/lib/api";
 import type { Me } from "@/lib/types";
 
@@ -75,7 +78,35 @@ function Members({ me }: { me: Me }) {
   );
 }
 
-export default function LoginPage() {
+export default function LoginRoute() {
+  // 手元モード：ログイン・会社の登録・メンバー・役割の画面は出さない
+  if (LOCAL_MODE) return <LocalModeNotice />;
+  return <LoginPage />;
+}
+
+function LocalModeNotice() {
+  return (
+    <div className="mx-auto max-w-xl px-4 py-16" data-testid="local-mode-login">
+      <div className="card p-6 text-center">
+        <p className="text-3xl" aria-hidden>
+          💻
+        </p>
+        <h1 className="mt-2 text-xl font-black text-heading">{LOCAL_NOTICE}</h1>
+        <p className="mt-2 text-sm text-slate-700">{LOCAL_SHARED_PC_NOTICE}</p>
+        <div className="mt-5 flex justify-center gap-3">
+          <Link href="/" className="btn-primary no-underline">
+            トップへ
+          </Link>
+          <Link href="/manuals" className="btn-secondary no-underline">
+            マニュアル一覧
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LoginPage() {
   const [me, setMe] = useState<Me | null>(null);
   const [tab, setTab] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
@@ -84,11 +115,21 @@ export default function LoginPage() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // ログイン後に戻る先。自分のサイトの中のパスだけ（外の URL には飛ばない）
+  const router = useRouter();
+  const [next, setNext] = useState<string | null>(null);
 
   useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get("next");
+    const n = safeNext(raw, "");
+    setNext(n || null);
     setMe(cachedMe<Me>());
-    getMe().then(setMe);
-  }, []);
+    getMe().then((m) => {
+      setMe(m);
+      // すでにログインしていれば、すぐ元のページへ
+      if (m && n) router.replace(n);
+    });
+  }, [router]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -100,6 +141,7 @@ export default function LoginPage() {
           ? await login(email, password)
           : await signup({ company_name: company, display_name: name, email, password });
       setMe(m);
+      if (next) router.replace(next);
     } catch (err) {
       setError(errText(err));
     } finally {
@@ -138,9 +180,14 @@ export default function LoginPage() {
   return (
     <div className="mx-auto max-w-md px-4 py-10">
       <h1 className="text-2xl font-black text-heading">{tab === "login" ? "ログイン" : "会社を登録"}</h1>
+      {next && (
+        <p className="mt-3 rounded-md border border-brand-orange bg-brand-orange-soft px-3 py-2 text-sm font-bold text-brand-ink" data-testid="login-next">
+          🔒 このページはログインが必要です。ログインすると、開こうとしたページに戻ります。
+        </p>
+      )}
       <p className="mt-2 text-sm text-slate-500">
-        ログインすると、会社ごとにマニュアルを分けて管理できます（下書き → 確認済み → 公開、作業者ごとの確認）。
-        配布済みの共有URL・QR はログインなしで今までどおり開けます。
+        マニュアルを作る・直す・一覧で探す・受講を管理するには、ログインが必要です。会社ごとにマニュアルを分けて管理できます（下書き → 確認済み → 公開、作業者ごとの確認）。
+        配布済みの共有URL・QR・受講リンクは、ログインなしで今までどおり開けます。
       </p>
       <div className="mt-4 inline-flex rounded-md border border-slate-300 p-0.5 text-sm">
         {(["login", "signup"] as const).map((t) => (

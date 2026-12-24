@@ -1,6 +1,6 @@
 "use client";
 
-// トップの検索欄（案5）。JavaScript が無くても /manuals?q= へ送れる普通のフォーム。
+// トップの検索欄。JavaScript が無くても /manuals?q= へ送れる普通のフォーム。
 // 電波の弱い現場でも、送るのは検索語だけ。声で入れたら、そのまま一覧へ進む。
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";

@@ -16,7 +16,7 @@ interface ExportBarProps {
   lang?: string;
   /** マニュアルのタイトル（ダウンロード名に使用）。 */
   title?: string;
-  /** 編集ページへのリンクを出すか。 */
+  /** 編集ページへのリンクを出すか（直せる人だけ。共有ページでは出さない：）。 */
   showEdit?: boolean;
 }
 
@@ -35,7 +35,7 @@ export default function ExportBar({
   manualId,
   lang = "ja",
   title,
-  showEdit = true,
+  showEdit = false,
 }: ExportBarProps) {
   const translated = lang !== "ja";
   // 翻訳版DLの進行状態（format -> busy）。

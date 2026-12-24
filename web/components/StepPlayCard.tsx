@@ -28,6 +28,10 @@ interface StepPlayCardProps {
   onToggleDone?: (next: boolean) => void;
   /** 翻訳テキストの差し替え（任意）。 */
   override?: StepTextOverride;
+  /** 読み上げ（端末にこの言語の声があるときだけボタンを出す） */
+  canSpeak?: boolean;
+  speaking?: boolean;
+  onSpeak?: () => void;
 }
 
 /** 秒数を mm:ss に整形する。 */
@@ -52,6 +56,9 @@ export default function StepPlayCard({
   done = false,
   onToggleDone,
   override,
+  canSpeak = false,
+  speaking = false,
+  onSpeak,
 }: StepPlayCardProps) {
   const frame = step.frames[0];
   const stepLabel = step.step_no ?? String(index + 1);
@@ -85,7 +92,6 @@ export default function StepPlayCard({
               step.is_critical ? "text-safety" : "text-heading"
             } ${done ? "text-slate-400 line-through decoration-1" : ""}`}
           >
-            {step.is_critical && "★急所★ "}
             {title}
           </h3>
           {step.is_critical && <span className="critical-badge">★急所★</span>}
@@ -93,6 +99,19 @@ export default function StepPlayCard({
             <span className="no-print inline-flex items-center rounded bg-opbox-bar px-2 py-0.5 text-xs font-bold text-white">
               ▶ 再生中
             </span>
+          )}
+          {canSpeak && onSpeak && (
+            <button
+              type="button"
+              onClick={onSpeak}
+              aria-label={speaking ? "読み上げを止める" : `手順「${title}」から読み上げる`}
+              className={`no-print inline-flex min-h-[44px] items-center rounded-lg border px-2 text-xs font-bold ${
+                speaking ? "border-safety text-safety" : "border-slate-300 text-slate-600 hover:bg-slate-50"
+              }`}
+              data-testid="step-speak"
+            >
+              {speaking ? "⏹ 止める" : "🔊 読む"}
+            </button>
           )}
           {done && (
             <span className="no-print inline-flex items-center rounded bg-emerald-600 px-2 py-0.5 text-xs font-bold text-white">

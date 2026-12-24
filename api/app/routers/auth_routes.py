@@ -1,6 +1,7 @@
 """ログイン・会社の登録・メンバー管理。"""
 from __future__ import annotations
 
+import hmac
 import os
 import uuid
 from typing import List, Literal, Optional
@@ -20,7 +21,8 @@ from ..auth import (
     revoke_session,
     verify_password,
 )
-from ..db import AppUser, Manual, Tenant, get_db
+from .. import local_mode
+from ..db import AppUser, Center, Learner, Manual, Tenant, get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 admin_router = APIRouter(prefix="/admin", tags=["admin"])
@@ -48,6 +50,7 @@ class MeOut(BaseModel):
     role_label: str
     tenant_id: uuid.UUID
     tenant_name: str
+    local_mode: bool = False  # 手元モード（TSUGITE_LOCAL_MODE=1）で動いているか
 
 
 class SessionOut(BaseModel):
@@ -79,8 +82,14 @@ def _me(db: Session, u: AppUser) -> MeOut:
     return MeOut(
         user_id=u.id, display_name=u.display_name, email=u.email, role=u.role,
         role_label=ROLE_LABEL_JA.get(u.role, u.role), tenant_id=u.tenant_id,
-        tenant_name=t.name if t else "",
+        tenant_name=t.name if t else "", local_mode=local_mode.enabled(),
     )
+
+
+def _not_in_local_mode() -> None:
+    """手元モードでは、ログイン・会社の登録・メンバーの管理は無い（このパソコンの人だけ）。"""
+    if local_mode.enabled():
+        raise HTTPException(status_code=404, detail="手元モードでは、ログイン・会社の登録・メンバーの管理はありません")
 
 
 def _signup_allowed() -> bool:
@@ -90,6 +99,7 @@ def _signup_allowed() -> bool:
 @router.post("/signup", response_model=SessionOut, status_code=201)
 def signup(body: SignupIn, db: Session = Depends(get_db)) -> SessionOut:
     """会社を作り、最初の人を管理者にする。"""
+    _not_in_local_mode()
     if not _signup_allowed():
         raise HTTPException(status_code=403, detail="新しい会社の登録は受け付けていません")
     email = _email(body.email)
@@ -110,6 +120,7 @@ def signup(body: SignupIn, db: Session = Depends(get_db)) -> SessionOut:
 
 @router.post("/login", response_model=SessionOut)
 def login(body: LoginIn, db: Session = Depends(get_db)) -> SessionOut:
+    _not_in_local_mode()
     email = body.email.strip().lower()
     user = db.execute(select(AppUser).where(AppUser.email == email)).scalars().first()
     if user is None or not verify_password(body.password, user.password_hash):
@@ -146,6 +157,7 @@ def add_member(
     body: MemberIn, db: Session = Depends(get_db), user: AppUser = Depends(require_role("admin"))
 ) -> MeOut:
     """管理者が同じ会社の人を足す（仮のパスワードを本人に渡す。メールは送らない）。"""
+    _not_in_local_mode()
     email = _email(body.email)
     if db.execute(select(AppUser).where(AppUser.email == email)).scalars().first():
         raise HTTPException(status_code=409, detail="このメールアドレスは登録済みです")
@@ -165,6 +177,7 @@ def patch_member(
     db: Session = Depends(get_db),
     user: AppUser = Depends(require_role("admin")),
 ) -> MeOut:
+    _not_in_local_mode()
     u = db.get(AppUser, user_id)
     if u is None or u.tenant_id != user.tenant_id:
         raise HTTPException(status_code=404, detail="member not found")
@@ -181,6 +194,16 @@ def patch_member(
 # --------------------------------------------------------------------------
 # 導入前のマニュアル（会社なし）を会社に引き取る — 運用者だけ（ADMIN_TOKEN）
 # --------------------------------------------------------------------------
+def _check_admin_token(db: Session, token: Optional[str], tenant_id: uuid.UUID) -> None:
+    """運用者の鍵（環境変数 ADMIN_TOKEN）を確かめる。未設定なら入口ごと無い（404）。"""
+    expected = os.getenv("ADMIN_TOKEN", "")
+    if not expected:
+        raise HTTPException(status_code=404, detail="Not Found")
+    if not token or not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(status_code=403, detail="forbidden")
+    if db.get(Tenant, tenant_id) is None:
+        raise HTTPException(status_code=404, detail="tenant not found")
+
 class ClaimIn(BaseModel):
     tenant_id: uuid.UUID
     manual_ids: Optional[List[uuid.UUID]] = None  # 省略で会社なしの全部
@@ -193,13 +216,7 @@ def claim_legacy(
     x_admin_token: Optional[str] = Header(default=None),
 ) -> dict:
     """会社なしのマニュアルを指定の会社のものにする。状態は「公開」のまま（共有URLは開け続ける）。"""
-    expected = os.getenv("ADMIN_TOKEN", "")
-    if not expected:
-        raise HTTPException(status_code=404, detail="Not Found")
-    if not x_admin_token or x_admin_token != expected:
-        raise HTTPException(status_code=403, detail="forbidden")
-    if db.get(Tenant, body.tenant_id) is None:
-        raise HTTPException(status_code=404, detail="tenant not found")
+    _check_admin_token(db, x_admin_token, body.tenant_id)
     stmt = select(Manual).where(Manual.tenant_id.is_(None))
     if body.manual_ids:
         stmt = stmt.where(Manual.id.in_(body.manual_ids))
@@ -210,3 +227,53 @@ def claim_legacy(
         n += 1
     db.commit()
     return {"claimed": n}
+
+
+# --------------------------------------------------------------------------
+# 会社の無い作業単価・予測（センター）と教育（受講者）を会社に引き取る — 運用者だけ（ADMIN_TOKEN）
+# migration 019 より前に作った行は tenant_id = NULL で、誰にも見えない（app/tenancy.py）。
+# --------------------------------------------------------------------------
+class ClaimOpsIn(BaseModel):
+    tenant_id: uuid.UUID
+    center_ids: Optional[List[uuid.UUID]] = None   # 省略で会社なしのセンターの全部
+    learner_ids: Optional[List[uuid.UUID]] = None  # 省略で会社なしの受講者の全部
+    centers: bool = True                            # false ならセンターは引き取らない
+    learners: bool = True                           # false なら受講者は引き取らない
+
+
+@admin_router.post("/claim-ops-legacy")
+def claim_ops_legacy(
+    body: ClaimOpsIn,
+    db: Session = Depends(get_db),
+    x_admin_token: Optional[str] = Header(default=None),
+) -> dict:
+    """会社なしのセンター（下の作業・見積・WMS・予測などごと）と受講者（割り当て・回答ごと）を、
+    指定の会社のものにする。すでに会社のある行には触れない（他社の行を移せない）。"""
+    _check_admin_token(db, x_admin_token, body.tenant_id)
+    centers = learners = 0
+    if body.centers:
+        stmt = select(Center).where(Center.tenant_id.is_(None))
+        if body.center_ids:
+            stmt = stmt.where(Center.id.in_(body.center_ids))
+        for c in db.execute(stmt).scalars():
+            c.tenant_id = body.tenant_id
+            centers += 1
+    skipped: list[str] = []
+    if body.learners:
+        # 社員番号は会社の中で一意。引き取り先に同じ番号の人がいれば、その人は移さずに知らせる
+        taken = set(db.execute(select(Learner.code).where(
+            Learner.tenant_id == body.tenant_id, Learner.code.is_not(None))).scalars())
+        stmt = select(Learner).where(Learner.tenant_id.is_(None))
+        if body.learner_ids:
+            stmt = stmt.where(Learner.id.in_(body.learner_ids))
+        for lr in db.execute(stmt).scalars():
+            if lr.code is not None and lr.code in taken:
+                skipped.append(str(lr.id))
+                continue
+            if lr.code is not None:
+                taken.add(lr.code)
+            lr.tenant_id = body.tenant_id
+            learners += 1
+    db.commit()
+    return {"claimed_centers": centers, "claimed_learners": learners,
+            "skipped_learner_ids": skipped}

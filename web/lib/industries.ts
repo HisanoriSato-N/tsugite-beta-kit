@@ -1,4 +1,4 @@
-// 業種の入口（案5 ⑤）。トップ・一覧・アップロードで同じ並びを使う。
+// 業種の入口。トップ・一覧・アップロードで同じ並びを使う。
 // keywords は一覧で「この言葉で探す」の候補。tip はアップロード画面の撮り方のコツ。
 export type Industry = { id: string; label: string; icon: string; keywords: string[]; tip: string };
 
