@@ -223,10 +223,8 @@ def render_translated(manual_id: str, lang: str) -> Dict[str, str]:
 
 def _read_json(storage, key: str) -> Optional[Dict]:
     try:
-        if not storage.exists(key):
-            return None
-        with storage.open(key) as fh:
-            data = json.loads(fh.read().decode("utf-8"))
+        # worker の保存の部品にあるのは get_bytes だけ（exists / open は api 側にしか無い）
+        data = json.loads(storage.get_bytes(key).decode("utf-8"))
         return data if isinstance(data, dict) else None
     except Exception:  # noqa: BLE001
         log.warning("failed to read %s", key, exc_info=True)
