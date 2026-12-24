@@ -86,6 +86,7 @@ class RenderInputs:
     manual_url: Optional[str] = None    # hosted web-manual URL (QR target)
     qr_data_uri: Optional[str] = None   # inline QR PNG data URI (None -> hidden)
     analysis: Optional[Dict] = None     # work_analysis.json dict (None -> section hidden)
+    gaps: Optional[List[Dict]] = None   # まだ確認していない、抜けていそうな工程
     labels: Optional[Dict] = None       # translated UI labels (None -> ja defaults)
 
 
@@ -150,6 +151,7 @@ def _context(inputs: RenderInputs) -> Dict:
         "manual_url": inputs.manual_url,
         "qr_data_uri": inputs.qr_data_uri,
         "analysis": inputs.analysis,
+        "gaps": inputs.gaps or [],
         "L": labels,
     }
 

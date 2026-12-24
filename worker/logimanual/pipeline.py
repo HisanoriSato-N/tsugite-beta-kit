@@ -28,6 +28,8 @@ from .stages import transcribe as transcribe_stage
 from .stages import structure as structure_stage
 from .stages import quiz as quiz_stage
 from .stages import analysis as analysis_stage
+from .stages import gaps as gaps_stage
+from .stages import locate as locate_stage
 from .stages import ocr as ocr_stage
 from .stages import annotate as annotate_stage
 from .stages import semantic_annotate as semantic_stage
@@ -39,7 +41,7 @@ log = logging.getLogger("logimanual.pipeline")
 # Bump this whenever worker behavior changes. It is surfaced in jobs.stage_detail
 # so you can confirm — without Railway log access — which worker build is
 # actually processing a job (e.g. after a redeploy).
-PIPELINE_VERSION = "2026.07-motion-tempo"
+PIPELINE_VERSION = "2026.12-locate-gaps"
 
 
 # --------------------------------------------------------------------------- #
@@ -88,6 +90,24 @@ def _persist_captions_best_effort(storage, manual_id: str, segments) -> None:
         )
     except Exception:  # noqa: BLE001 - captions are a bonus artifact
         log.warning("failed to persist captions for manual %s", manual_id, exc_info=True)
+
+
+def _persist_gaps_best_effort(storage, manual_id: str, structured, step_records):
+    """抜けていそうな工程を gaps.json に残す。無くても空で残す。失敗しても作成は止めない。"""
+    import json
+
+    try:
+        steps = [{"step_no": r["step"].step_no, "title": r["step"].title} for r in step_records]
+        gaps = gaps_stage.build_gaps(getattr(structured, "missing_steps", None), steps)
+        storage.save_bytes(
+            storagemod.output_gaps_key(manual_id),
+            json.dumps(gaps, ensure_ascii=False).encode("utf-8"),
+            content_type="application/json",
+        )
+        return gaps
+    except Exception:  # noqa: BLE001 - 付属データ
+        log.warning("failed to persist gaps for manual %s", manual_id, exc_info=True)
+        return None
 
 
 def _persist_quiz_best_effort(storage, anthropic_client, manual_id: str, structured) -> None:
@@ -305,6 +325,7 @@ def _run_stages(session, storage, anthropic_client, job, video, local_video) -> 
     structured = structure_stage.structure_manual(
         transcript, frame_refs, client=anthropic_client,
         duration_sec=info.duration_sec, tempo=tempo,
+        language=transcribe_stage.spoken_language(segments),
     )
 
     manual = db.Manual(
@@ -379,9 +400,13 @@ def _run_stages(session, storage, anthropic_client, job, video, local_video) -> 
     # already-captured `segments`. A failure here must never fail the job.
     _persist_captions_best_effort(storage, manual_id, segments)
 
+    gaps = _persist_gaps_best_effort(storage, manual_id, structured, step_records)
+
     # ---- Stage 4 & 5: annotating (OCR coordinates + circle markers) ----
     _set_status(session, job, "annotating", 60, "注釈（赤丸番号）を描画中")
-    _annotate_steps(session, storage, job_id, keyframes, step_records, local_video)
+    _annotate_steps(
+        session, storage, job_id, keyframes, step_records, local_video, client=anthropic_client
+    )
     session.commit()
 
     # ---- Stage 6: verifying ----
@@ -409,7 +434,7 @@ def _run_stages(session, storage, anthropic_client, job, video, local_video) -> 
     # and leave the user with nothing. Persist what we can, log the rest, and
     # always reach 'done'.
     _set_status(session, job, "rendering", 90, "マニュアルを生成中（MD/HTML/PDF）")
-    job = _render_best_effort(session, storage, job, manual, manual_id, analysis)
+    job = _render_best_effort(session, storage, job, manual, manual_id, analysis, gaps)
 
     # Auto-generate a comprehension quiz artifact (best-effort, like rendering).
     _persist_quiz_best_effort(storage, anthropic_client, manual_id, structured)
@@ -530,7 +555,62 @@ def _step_number_element(elements: List[Dict]) -> Optional[Dict]:
     return None
 
 
-def _annotate_steps(session, storage, job_id, keyframes, step_records, local_video) -> None:
+_POINTER_TYPES = ("arrow", "highlight_circle")
+_LOCATE_CANDIDATES = 4
+_LOCATE_WINDOW_SEC = 12.0
+
+
+def _choose_frame(client, step, kf, keyframes):
+    """手順に合う写真と、対象の範囲を決める。戻り値は (写真, Location か None)。
+
+    まず今の写真だけで確かめ、場面が違うときだけ、近い時刻の写真も並べて選び直す。
+    AI に聞けなかったときは None（丸・矢印は付けない）。
+    """
+    def ask(frames):
+        images = [(_encode_png(k.image), k.image.shape[1], k.image.shape[0]) for k in frames]
+        return locate_stage.locate(images, step.title or "", step.description_md or "", client)
+
+    try:
+        found = ask([kf])
+        if found.image_no is not None:
+            return kf, found
+        near = [
+            k for k in keyframes
+            if 0.3 < abs(k.timestamp_sec - kf.timestamp_sec) <= _LOCATE_WINDOW_SEC
+        ]
+        near.sort(key=lambda k: abs(k.timestamp_sec - kf.timestamp_sec))
+        near = near[:_LOCATE_CANDIDATES]
+        if near:
+            found = ask(near)
+            if found.image_no is not None:
+                return near[found.image_no], found
+        return kf, found
+    except Exception as exc:  # noqa: BLE001 - 丸が無くても手順は使える
+        log.warning("locate failed for step %s: %s", step.step_no, exc)
+        return kf, None
+
+
+def _place_pointers(elements: List[Dict], location) -> List[Dict]:
+    """丸・矢印を、写真で確かめた範囲に合わせる。範囲が無ければ外す。"""
+    box = location.box if location is not None else None
+    out: List[Dict] = []
+    for e in elements:
+        if e.get("type") in _POINTER_TYPES:
+            if box is None:
+                continue
+            e = {**e, "box": list(box)}
+        out.append(e)
+    if location is not None and location.image_no is None:
+        out.append(
+            {"type": "callout", "text": "参考画像（この作業の場面は写っていません）",
+             "position": "center", "color": [90, 90, 90]}
+        )
+    return out
+
+
+def _annotate_steps(
+    session, storage, job_id, keyframes, step_records, local_video, client=None
+) -> None:
     for rec in step_records:
         step = rec["step"]
 
@@ -549,6 +629,12 @@ def _annotate_steps(session, storage, job_id, keyframes, step_records, local_vid
         if kf is None:
             continue
 
+        semantic = rec.get("annotations") or []
+        location = None
+        if semantic and client is not None:
+            kf, location = _choose_frame(client, step, kf, keyframes)
+            rec["location"] = location
+
         raw_png = _encode_png(kf.image)
         raw_key = storagemod.frame_raw_key(job_id, str(step.id))
         storage.save_bytes(raw_key, raw_png, content_type="image/png")
@@ -565,10 +651,11 @@ def _annotate_steps(session, storage, job_id, keyframes, step_records, local_vid
         session.add(frame)
         session.flush()
 
-        semantic = rec.get("annotations") or []
         if semantic:
             # ---- Semantic renderer path (reference approach) ----
             elements = _build_elements(rec, step)
+            if client is not None:
+                elements = _place_pointers(elements, location)
             annotated = semantic_stage.render_semantic_ndarray(kf.image, elements)
 
             # Persist a single 'marker' row for the step_number anchor (richness
@@ -587,6 +674,7 @@ def _annotate_steps(session, storage, job_id, keyframes, step_records, local_vid
                         y=py,
                         source="llm",
                         kind="marker",
+                        verified=bool(location is not None and location.box),
                     )
                 )
         else:
@@ -648,6 +736,15 @@ def _verify_steps(session, storage, anthropic_client, step_records) -> List[str]
         annotated = rec.get("annotated_png")
         if frame is None or annotated is None:
             continue
+        if "location" in rec:  # 場所は描く前に写真で確かめてある。もう一度は聞かない
+            loc = rec["location"]
+            result = verify_stage.VerificationResult(
+                passed=bool(loc is not None and loc.image_no is not None),
+                issues=[] if loc is not None and loc.image_no is not None
+                else [{"problem": "scene_not_found" if loc is not None else "locate_failed"}],
+            )
+            lines.append(verify_stage.format_log_entry(rec["step"].step_no or "", result))
+            continue
         annotations = (
             session.query(db.Annotation).filter(db.Annotation.frame_id == frame.id).all()
         )
@@ -668,7 +765,7 @@ def _verify_steps(session, storage, anthropic_client, step_records) -> List[str]
     return lines
 
 
-def _render_best_effort(session, storage, job, manual, manual_id, analysis=None):
+def _render_best_effort(session, storage, job, manual, manual_id, analysis=None, gaps=None):
     """Render export artifacts (MD/HTML/PDF) without ever failing the job.
 
     The manual content lives in the DB and is fully viewable on the web
@@ -679,7 +776,7 @@ def _render_best_effort(session, storage, job, manual, manual_id, analysis=None)
     """
     job_id = str(getattr(job, "id", "") or manual.job_id)
     try:
-        _render(session, storage, manual, manual_id, analysis=analysis)
+        _render(session, storage, manual, manual_id, analysis=analysis, gaps=gaps)
         return job
     except Exception as exc:  # noqa: BLE001 - export artifacts are non-critical
         log.exception(
@@ -713,7 +810,7 @@ def _render_best_effort(session, storage, job, manual, manual_id, analysis=None)
             return job
 
 
-def _render(session, storage, manual, manual_id, analysis=None) -> None:
+def _render(session, storage, manual, manual_id, analysis=None, gaps=None) -> None:
     sections_out: List[Dict] = []
     for section in manual.sections:
         steps_out = []
@@ -761,6 +858,7 @@ def _render(session, storage, manual, manual_id, analysis=None) -> None:
         sections=sections_out,
         glossary=glossary_out,
         analysis=analysis,
+        gaps=gaps_stage.open_items(gaps),
     )
     # Pass the public web base URL so render_all generates the QR code pointing
     # at the hosted web manual ({web_base_url}/manuals/{manual_id}).

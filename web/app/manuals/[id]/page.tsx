@@ -6,6 +6,7 @@ import CaptionOverlay from "@/components/CaptionOverlay";
 import ComprehensionQuiz from "@/components/ComprehensionQuiz";
 import WorkAnalysis from "@/components/WorkAnalysis";
 import MarkdownText from "@/components/MarkdownText";
+import GapNotice from "@/components/GapNotice";
 import DisclaimerBox from "@/components/DisclaimerBox";
 import ExportBar from "@/components/ExportBar";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -32,10 +33,12 @@ import {
   getManualVideo,
   getQuiz,
   getTranslation,
+  getManualGaps,
   getWorkAnalysis,
   mediaUrl,
 } from "@/lib/api";
 import type {
+  ManualGap,
   Caption,
   Manual,
   ManualTranslation,
@@ -73,6 +76,7 @@ export default function ManualViewerPage({
   // 字幕・クイズ。
   const [captions, setCaptions] = useState<Caption[]>([]);
   const [quiz, setQuiz] = useState<QuizQuestion[]>([]);
+  const [gaps, setGaps] = useState<ManualGap[]>([]);
   const [analysis, setAnalysis] = useState<WorkAnalysisData | null>(null);
 
   // 多言語。
@@ -173,6 +177,21 @@ export default function ManualViewerPage({
         /* クイズなしで続行 */
       }
     })();
+    return () => {
+      cancelled = true;
+    };
+  }, [manualId]);
+
+  // 抜けていそうな工程の知らせ（前の版で作ったマニュアルには無い）。
+  useEffect(() => {
+    let cancelled = false;
+    getManualGaps(manualId)
+      .then((g) => {
+        if (!cancelled) setGaps(g);
+      })
+      .catch(() => {
+        /* 知らせなしで続行 */
+      });
     return () => {
       cancelled = true;
     };
@@ -684,7 +703,16 @@ export default function ManualViewerPage({
 
       {/* 状態・フォルダ・版の記録（。旧版のサーバーでは出ない） */}
       {/* 共有ページ（ログインなし）では、状態・版の記録・フォルダの枠を出さない */}
-      {me && <ManualAdminPanel manual={manual} me={me} onChanged={reload} />}
+      {me && (
+        <ManualAdminPanel
+          manual={manual}
+          me={me}
+          onChanged={reload}
+          openGaps={gaps.filter((g) => !g.resolved).length}
+        />
+      )}
+
+      <GapNotice manualId={manual.id} gaps={gaps} canEdit={!!me && !!manual.can_edit} onChange={setGaps} />
 
       {/* AI 免責 */}
       <div className="mb-6">

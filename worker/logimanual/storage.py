@@ -73,6 +73,11 @@ def output_analysis_key(manual_id: str) -> str:
     return f"outputs/{manual_id}/work_analysis.json"
 
 
+def output_gaps_key(manual_id: str) -> str:
+    """抜けていそうな工程の知らせ。"""
+    return f"outputs/{manual_id}/gaps.json"
+
+
 def output_translation_key(manual_id: str, lang: str) -> str:
     """On-demand translation artifact for a target language code."""
     return f"outputs/{manual_id}/translations/{lang}.json"

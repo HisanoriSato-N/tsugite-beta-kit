@@ -10,6 +10,17 @@
 
 > **{{ L.disclaimer_title }}**
 > {{ L.disclaimer_body.format(model=model_id) }}
+> {{ L.ai_note_legend }}
+{% if gaps %}
+
+## ⚠ {{ L.gaps_title }}
+
+{{ L.gaps_note }}
+
+{% for g in gaps %}
+- **{% if g.after_step_no %}{{ L.gaps_after.replace('{no}', g.after_step_no|string) }}{% elif g.before_step_no %}{{ L.gaps_first }}{% else %}{{ L.gaps_unknown }}{% endif %}{% if g.is_safety %}（{{ L.gaps_safety }}）{% endif %}: {{ g.missing }}** {{ g.why }}
+{% endfor %}
+{% endif %}
 
 {% for section in sections %}
 ## {% if section.kind == 'safety' %}🦺 {% endif %}{{ section.title }}

@@ -8,6 +8,7 @@ import { AUTH_REQUIRED_EVENT } from "./authGate";
 import { clearOfflineTenant, pruneOtherTenants } from "./offlineStore";
 export { DOC_ACCEPT, DOC_MAX_BYTES, precheckDocument } from "./docImport";
 import type {
+  ManualGap,
   CaptionsResponse,
   ChunkResponse,
   ExportFormat,
@@ -1560,6 +1561,24 @@ export async function patchManualMeta(manualId: string, patch: ManualMetaPatch):
     method: "PATCH",
     body: JSON.stringify(patch),
   });
+}
+
+/** 抜けていそうな工程の知らせ（無ければ空）。 */
+export async function getManualGaps(manualId: string): Promise<ManualGap[]> {
+  const res = await request<{ items: ManualGap[] }>(`/api/manuals/${encodeURIComponent(manualId)}/gaps`);
+  return res.items ?? [];
+}
+
+export async function setGapResolved(
+  manualId: string,
+  gapId: string,
+  resolved: boolean,
+): Promise<ManualGap[]> {
+  const res = await request<{ items: ManualGap[] }>(
+    `/api/manuals/${encodeURIComponent(manualId)}/gaps/${encodeURIComponent(gapId)}`,
+    { method: "PATCH", body: JSON.stringify({ resolved }) },
+  );
+  return res.items ?? [];
 }
 
 export async function changeManualStatus(

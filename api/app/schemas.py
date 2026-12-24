@@ -354,6 +354,28 @@ class AnalysisSuggestionOut(BaseModel):
     caution: Optional[str] = None
 
 
+class GapOut(BaseModel):
+    """抜けていそうな工程の知らせ1件（gaps.json）。"""
+
+    id: str
+    after_step_no: Optional[str] = None
+    after_title: Optional[str] = None
+    before_step_no: Optional[str] = None
+    before_title: Optional[str] = None
+    missing: str
+    why: str = ""
+    is_safety: bool = False
+    resolved: bool = False
+
+
+class GapsOut(BaseModel):
+    items: List[GapOut] = []
+
+
+class GapPatch(BaseModel):
+    resolved: bool
+
+
 class AnalysisOut(BaseModel):
     """Work time/cost analysis + AI kaizen suggestions (work_analysis.json)."""
 

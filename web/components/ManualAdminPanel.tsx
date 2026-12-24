@@ -26,10 +26,13 @@ export default function ManualAdminPanel({
   manual,
   me,
   onChanged,
+  openGaps = 0,
 }: {
   manual: Manual;
   me: Me | null;
   onChanged: () => void;
+  /** まだ確認していない「抜けているかもしれない工程」の数 */
+  openGaps?: number;
 }) {
   const [revs, setRevs] = useState<Revision[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -108,7 +111,18 @@ export default function ManualAdminPanel({
                   type="button"
                   disabled={busy}
                   className={a.to === "draft" ? "btn-secondary" : "btn-primary"}
-                  onClick={() => run(() => changeManualStatus(manual.id, a.to), "状態を変えました")}
+                  onClick={() => {
+                    if (
+                      a.to !== "draft" &&
+                      openGaps > 0 &&
+                      !window.confirm(
+                        `抜けているかもしれない工程が${openGaps}件、まだ確認されていません。このまま「${a.to === "published" ? "公開" : "確認済み"}」にしますか？`,
+                      )
+                    ) {
+                      return;
+                    }
+                    run(() => changeManualStatus(manual.id, a.to), "状態を変えました");
+                  }}
                 >
                   {a.label}
                 </button>

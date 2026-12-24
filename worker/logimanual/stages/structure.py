@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 from ..claude_call import create_message
 from ..config import settings
+from .transcribe import language_label
 
 try:  # anthropic is a hard dep at runtime but guard for import-time safety
     import anthropic  # type: ignore
@@ -55,6 +57,7 @@ _INLINE_STRUCTURE_INSTRUCTION = """\
           "timestamp_sec": 12.3,
           "is_critical": false,
           "safety_warning": "危険時のみ本文 / それ以外は null",
+          "safety_basis": "speech | screen | general / safety_warning が null なら null",
           "op_box": "操作: ❶ … → ❷ …",
           "annotation_targets": ["『顧問先一覧』", "確定ボタン"],
           "annotations": [
@@ -66,7 +69,10 @@ _INLINE_STRUCTURE_INSTRUCTION = """\
       ]
     }
   ],
-  "glossary": [ {"term": "用語", "definition": "定義"} ]
+  "glossary": [ {"term": "用語", "definition": "定義"} ],
+  "missing_steps": [
+    {"after_step_no": "3", "missing": "抜けていそうな工程", "why": "そう考えた理由", "is_safety": true}
+  ]
 }
 
 # ルール
@@ -90,7 +96,39 @@ _INLINE_STRUCTURE_INSTRUCTION = """\
 """
 
 
+# 動画に無いことを AI が足したときの印。画面・PDF の免責の欄で意味を説明している。
+AI_NOTE_MARK = "〔AI補足〕"
+
+# 指示の本文（domain の正本・予備）のどちらにも必ず続ける決まり。
+_EVIDENCE_RULES = f"""\
+# 動画に無いことの扱い（厳守）
+- 手順は、画面に映っているか、話で説明されている作業だけで作る。前後の流れから想像した作業を、
+  手順・説明文・操作ボックスに書き足さない。
+- safety_basis には、safety_warning の根拠を書く。
+  - speech: 話の中で実際に注意している / screen: 画面の文字・標識・実際に起きた場面で示されている
+  - general: 動画では触れていない、一般的な安全の知識から足した注意
+  - 迷ったら general にする。危険な様子が映っているだけで注意の説明が無いものも general。
+- 説明文や章の本文（safety・ng・quality など）に、動画に無い一般的な知識を書くときは、
+  その文や箇条書きの先頭に {AI_NOTE_MARK} を付ける。safety_warning には付けない（後で自動で付く）。
+
+# 抜けていそうな工程（missing_steps）
+できあがりの状態から逆にたどり、「この作業をしないと次の場面にならない」「しないと危険・不良になる」
+のに、画面にも話にも出てこない工程を挙げる。
+- 例: 箱が組み上がっているのに、底を留める作業が無い。封をしたのに、中身を入れる作業が無い。
+- 場面が急に飛んでいる所（物の数・位置・状態が変わっている所）を特に見る。
+- after_step_no には、その直前の手順の step_no を書く（最初の手順より前なら null）。
+- why には、どの場面とどの場面のつながりがおかしいかを具体的に書く。
+- 抜けると、けが・落下・破損・誤出荷などにつながるものは is_safety を true にする。
+- 「あればなお良い」という改善や、一般的な準備・片付け（服装・清掃など）は挙げない。
+- 無ければ空の配列にする。手順の側には書き足さない。
+"""
+
+
 def _load_instruction() -> str:
+    return _load_base_instruction() + "\n\n" + _EVIDENCE_RULES
+
+
+def _load_base_instruction() -> str:
     try:
         from domain.loader import load_prompt  # type: ignore
 
@@ -120,6 +158,42 @@ def _sanitize_list_of_dicts(raw) -> List[Dict]:
     return [x for x in raw if isinstance(x, dict)]
 
 
+_DANGER_PREFIX = re.compile(r"^\s*(?:★\s*)?⚠\ufe0f?\s*(?:危険|注意|警告)?\s*[:：]?\s*")
+
+
+def _mark_safety(warning, basis) -> Optional[str]:
+    """注意書きの頭の「⚠ 危険:」を外し（出す側で付く）、動画に無い注意には印を付ける。
+
+    根拠が書かれていないときも、動画にあったと言い切れないので印を付ける。
+    """
+    if not isinstance(warning, str) or not warning.strip():
+        return None
+    text = warning.strip().replace(AI_NOTE_MARK, "")
+    text = _DANGER_PREFIX.sub("", text, count=1).strip()
+    if not text:
+        return None
+    return text if basis in ("speech", "screen") else AI_NOTE_MARK + text
+
+
+def _sanitize_missing(raw) -> List[Dict]:
+    """抜けていそうな工程の一覧を、決まった形だけにそろえる。"""
+    out: List[Dict] = []
+    for g in _sanitize_list_of_dicts(raw):
+        missing = str(g.get("missing") or "").strip()
+        if not missing:
+            continue
+        after = g.get("after_step_no")
+        out.append(
+            {
+                "after_step_no": str(after).strip() if after not in (None, "") else None,
+                "missing": missing,
+                "why": str(g.get("why") or "").strip(),
+                "is_safety": bool(g.get("is_safety")),
+            }
+        )
+    return out
+
+
 def _sanitize_sections(raw) -> List[Dict]:
     """Normalize the LLM ``sections`` payload so nothing downstream can iterate None.
 
@@ -140,6 +214,8 @@ def _sanitize_sections(raw) -> List[Dict]:
                 st["annotations"] = []
             if not isinstance(st.get("annotation_targets"), list):
                 st["annotation_targets"] = []
+            if "safety_warning" in st:
+                st["safety_warning"] = _mark_safety(st.get("safety_warning"), st.get("safety_basis"))
             clean_steps.append(st)
         sec["steps"] = clean_steps
         sections.append(sec)
@@ -153,6 +229,7 @@ class StructuredManual:
     doc_number: Optional[str]
     sections: List[Dict]
     glossary: List[Dict] = field(default_factory=list)
+    missing_steps: List[Dict] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, d: Dict) -> "StructuredManual":
@@ -167,6 +244,7 @@ class StructuredManual:
             doc_number=d.get("doc_number"),
             sections=_sanitize_sections(d.get("sections")),
             glossary=_sanitize_list_of_dicts(d.get("glossary")),
+            missing_steps=_sanitize_missing(d.get("missing_steps")),
         )
 
 
@@ -218,6 +296,15 @@ def _downscale_png(png_bytes: bytes, max_edge: int = _THUMB_MAX_EDGE) -> bytes:
         return out.tobytes() if ok else png_bytes
     except Exception:
         return png_bytes
+
+
+def _language_instruction(language: Optional[str]) -> str:
+    if not language or language == "ja":
+        return ""
+    return (
+        f"# 話している言語\n文字起こしは{language_label(language)}です。内容を読み取り、"
+        "マニュアルはすべて自然な日本語で書いてください。固有名や画面の文字は、必要なら原文を（ ）で添えます。"
+    )
 
 
 def _build_content(transcript: str, frames: List[FrameRef]) -> List[Dict]:
@@ -278,6 +365,10 @@ def _manual_schema() -> Dict:
                                     "timestamp_sec": {"type": ["number", "null"]},
                                     "is_critical": {"type": "boolean"},
                                     "safety_warning": {"type": ["string", "null"]},
+                                    "safety_basis": {
+                                        "type": ["string", "null"],
+                                        "enum": ["speech", "screen", "general", None],
+                                    },
                                     "op_box": {"type": ["string", "null"]},
                                     "annotation_targets": {
                                         "type": "array",
@@ -321,6 +412,7 @@ def _manual_schema() -> Dict:
                                     "timestamp_sec",
                                     "is_critical",
                                     "safety_warning",
+                                    "safety_basis",
                                     "op_box",
                                     "annotation_targets",
                                 ],
@@ -342,8 +434,22 @@ def _manual_schema() -> Dict:
                     "required": ["term", "definition"],
                 },
             },
+            "missing_steps": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "after_step_no": {"type": ["string", "null"]},
+                        "missing": {"type": "string"},
+                        "why": {"type": "string"},
+                        "is_safety": {"type": "boolean"},
+                    },
+                    "required": ["after_step_no", "missing", "why", "is_safety"],
+                },
+            },
         },
-        "required": ["title", "manual_type", "doc_number", "sections", "glossary"],
+        "required": ["title", "manual_type", "doc_number", "sections", "glossary", "missing_steps"],
     }
 
 
@@ -484,6 +590,7 @@ def _merge_segments(parts: List[StructuredManual]) -> StructuredManual:
     sections: List[Dict] = []
     glossary: List[Dict] = []
     seen_terms = set()
+    missing: List[Dict] = []
     step_counter = 0
 
     for part in parts:
@@ -494,6 +601,9 @@ def _merge_segments(parts: List[StructuredManual]) -> StructuredManual:
             manual_type = part.manual_type or manual_type
             doc_number = part.doc_number
             have_meta = True
+        # 部ごとの仮の番号 → 通し番号（抜けの知らせの場所を合わせる）
+        renumber: Dict[str, str] = {}
+        before_part = str(step_counter) if step_counter else None
         for sec in part.sections or []:
             if not isinstance(sec, dict):
                 continue
@@ -501,8 +611,11 @@ def _merge_segments(parts: List[StructuredManual]) -> StructuredManual:
             for st in sec.get("steps") or []:
                 if isinstance(st, dict):
                     step_counter += 1
+                    renumber.setdefault(str(st.get("step_no") or "").strip(), str(step_counter))
                     st["step_no"] = str(step_counter)
             sections.append(sec)
+        for m in part.missing_steps or []:
+            missing.append({**m, "after_step_no": renumber.get(m.get("after_step_no") or "", before_part)})
         for g in part.glossary or []:
             if not isinstance(g, dict):
                 continue
@@ -519,6 +632,7 @@ def _merge_segments(parts: List[StructuredManual]) -> StructuredManual:
         doc_number=doc_number,
         sections=sections,
         glossary=glossary,
+        missing_steps=missing,
     )
 
 
@@ -529,6 +643,7 @@ def _structure_segmented(
     model: str,
     duration_sec: Optional[float] = None,
     tempo: float = 1.0,
+    language: Optional[str] = None,
 ) -> StructuredManual:
     """Split long inputs into temporal segments, structure each, then merge.
 
@@ -557,6 +672,7 @@ def _structure_segmented(
             f"# 分割指示\nこれは全{total}部のうち第{n}部です。続きの手順のみを生成し、"
             "前の部で既に説明したステップを繰り返さないでください。step_no は仮の連番で"
             "構いません（後段で全体を通し番号に振り直します）。"
+            "この部の始まりより前・終わりより後の作業は別の部にあるので、missing_steps に挙げないでください。"
         )
         # Per-segment granularity: use the segment's own time window so each
         # part is asked for a proportional number of steps (not the whole
@@ -567,8 +683,7 @@ def _structure_segmented(
         seg_gran = _granularity_instruction(
             max(0.0, (seg_end or 0.0) - start_sec), tempo=tempo
         )
-        if seg_gran:
-            extra = extra + "\n\n" + seg_gran
+        extra = "\n\n".join(x for x in (extra, seg_gran, _language_instruction(language)) if x)
         try:
             part = _structure_single(
                 seg_transcript, seg, client, model,
@@ -594,6 +709,7 @@ def structure_manual(
     max_frames: int = 36,
     duration_sec: Optional[float] = None,
     tempo: float = 1.0,
+    language: Optional[str] = None,
 ) -> StructuredManual:
     """Call the Anthropic Messages API and return a StructuredManual.
 
@@ -615,7 +731,8 @@ def structure_manual(
     )
     if is_long:
         return _structure_segmented(
-            transcript, frames, client, model, duration_sec=duration_sec, tempo=tempo
+            transcript, frames, client, model, duration_sec=duration_sec, tempo=tempo,
+            language=language,
         )
 
     result = _structure_single(
@@ -623,7 +740,12 @@ def structure_manual(
         frames[:max_frames],
         client,
         model,
-        extra_instruction=_granularity_instruction(duration_sec, tempo=tempo),
+        extra_instruction="\n\n".join(
+            x for x in (
+                _granularity_instruction(duration_sec, tempo=tempo),
+                _language_instruction(language),
+            ) if x
+        ),
     )
     # _structure_single only returns None when raise_on_truncate=False (not here).
     assert result is not None

@@ -42,6 +42,7 @@ LLM はこのスキーマに **厳密準拠した JSON のみ** を出力する�
           "timestamp_sec": 12.5,
           "is_critical": false,
           "safety_warning": "string | null  — \"⚠ 危険: …\"。危険が無ければ null",
+          "safety_basis": "speech | screen | general | null  — safety_warning の根拠。動画に無い一般的な注意は general",
           "op_box_md": "string | null  — \"操作: ❶… → ❷…\"",
           "annotation_targets": [
             {
@@ -61,6 +62,9 @@ LLM はこのスキーマに **厳密準拠した JSON のみ** を出力する�
   ],
   "glossary": [
     { "term": "string", "definition": "string" }
+  ],
+  "missing_steps": [
+    { "after_step_no": "string | null", "missing": "string", "why": "string", "is_safety": true }
   ]
 }
 ```
@@ -87,6 +91,8 @@ LLM はこのスキーマに **厳密準拠した JSON のみ** を出力する�
 | `annotation_targets[].marker_no` | `annotations.marker_no` |
 | `annotation_targets[].target_label` | `annotations.target_label` |
 | `annotation_targets[].kind` | `annotations.kind`（marker / danger / mask） |
+| `sections[].steps[].safety_basis` | 保存しない（general なら注意書きに〔AI補足〕を付ける） |
+| `missing_steps[]` | 保存しない（`outputs/{manual_id}/gaps.json` に残す） |
 | `glossary[].term` / `definition` | `glossary_terms.term` / `definition` |
 
 > `annotations.x / y / bbox_* / source / verified` は LLM では出力しない。

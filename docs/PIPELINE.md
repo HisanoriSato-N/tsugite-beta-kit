@@ -49,6 +49,7 @@
 **入力**: 文字起こし＋代表フレーム（base64、最大 20 枚）。
 
 - `stages/structure.py:structure_manual` が **claude-opus-5-6** を呼び、`domain/prompts/structure_instruction.md` のスキーマに沿った構造化 JSON を生成。
+- 同じ呼び出しで「抜けていそうな工程」（`missing_steps`）も答えさせ、`outputs/{manual_id}/gaps.json` に残す。動画に無い一般的な注意には〔AI補足〕の印を付ける。
 - 文字起こしに「フォークリフト」「フォーク」「爪」等が含まれるため、ドメイン判定は `forklift`（`manual_type=fieldwork`）に寄り、**先頭に安全セクション**を持つ 10 セクション構成になる。
 
 **構成ステージ JSON のサンプル（抜粋）**:
@@ -138,7 +139,8 @@
 
 **入力**: 注釈付き画像＋期待注釈一覧（marker_no / target_label）。
 
-- `stages/verify.py:verify_frame` が claude-opus-5-6 に注釈画像を渡し、「各マーカーが対象から 30px 以内」「文字を覆っていない」「番号順が手順順」を判定。**最小 2／最大 3 ラウンド**。
+- 丸・矢印の場所は、描く前に `stages/locate.py:locate` が実際の写真で確かめる。場面が違えば近い時刻（±12秒・最大4枚）の写真から選び直し、どれにも写っていなければ丸・矢印を付けず「参考画像」と出す。
+- 意味的注釈の無い手順（OCR で場所を探すもの）だけ、`stages/verify.py:verify_frame` が claude-opus-5-6 に注釈画像を渡し、「各マーカーが対象から 30px 以内」「文字を覆っていない」「番号順が手順順」を判定。1回だけ。
 - 合格時、その frame の `annotations.verified=true`。
 - ログ 1 行（JSON）を `outputs/3e8d.../verification_log.txt` に追記。例:
 

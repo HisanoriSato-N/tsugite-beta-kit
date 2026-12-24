@@ -31,6 +31,8 @@ from ..schemas import (
     AnnotationOut,
     CaptionsOut,
     FrameOut,
+    GapPatch,
+    GapsOut,
     GlossaryTermOut,
     ManualOut,
     ManualVideoOut,
@@ -44,6 +46,7 @@ from ..storage import (
     get_storage,
     output_analysis_key,
     output_captions_key,
+    output_gaps_key,
     output_key,
     output_quiz_key,
     output_translated_render_key,
@@ -422,6 +425,44 @@ def get_manual_quiz(
     data = _read_json_artifact(storage, output_quiz_key(str(manual_id)))
     questions = (data or {}).get("questions") if isinstance(data, dict) else None
     return QuizOut.model_validate({"questions": questions or []})
+
+
+@router.get("/{manual_id}/gaps", response_model=GapsOut)
+def get_manual_gaps(
+    manual_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
+) -> GapsOut:
+    """抜けていそうな工程の知らせ。無い（前の版で作った）ときは空。"""
+    _guard_read_soft(db, manual_id, user)
+    data = _read_json_artifact(get_storage(), output_gaps_key(str(manual_id)))
+    return GapsOut.model_validate({"items": (data or {}).get("items") or []})
+
+
+@router.patch("/{manual_id}/gaps/{gap_id}", response_model=GapsOut)
+def patch_manual_gap(
+    manual_id: uuid.UUID,
+    gap_id: str,
+    body: GapPatch,
+    db: Session = Depends(get_db),
+    user: AppUser = Depends(require_user),
+) -> GapsOut:
+    """知らせを確認済みにする（戻すこともできる）。書き出しも作り直す。"""
+    manual = _guard_read(db, manual_id, user)
+    if not can_edit_manual(manual, user):
+        raise HTTPException(status_code=403, detail="このマニュアルを直す権限がありません")
+    storage = get_storage()
+    key = output_gaps_key(str(manual_id))
+    data = _read_json_artifact(storage, key) or {}
+    items = data.get("items") or []
+    gap = next((g for g in items if g.get("id") == gap_id), None)
+    if gap is None:
+        raise HTTPException(status_code=404, detail="gap not found")
+    if bool(gap.get("resolved")) != body.resolved:
+        gap["resolved"] = body.resolved
+        storage.save_bytes(key, json.dumps(data, ensure_ascii=False).encode("utf-8"))
+        pc.enqueue_rerender(manual_id)
+    return GapsOut.model_validate({"items": items})
 
 
 # --------------------------------------------------------------------------
@@ -828,6 +869,10 @@ _LABEL_SOURCE_JA: dict = {
         "本マニュアルはAI（{model}）が作業動画から自動生成したものです。"
         "内容には誤りが含まれる可能性があります。実際の運用前に、必ず有識者による"
         "内容確認・修正を行ってください。安全に関わる手順は特に入念にご確認ください。"
+    ),
+    "ai_note_legend": (
+        "〔AI補足〕の印は、動画では触れていない、AIが足した一般的な内容です。"
+        "自社の決まりに合うか確かめてください。"
     ),
     "critical_prefix": "★急所★",
     "critical_tag": "★急所",

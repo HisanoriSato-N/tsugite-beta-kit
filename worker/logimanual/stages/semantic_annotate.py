@@ -159,7 +159,74 @@ def _as_rgb(color, default: RGB = RED) -> RGB:
 
 
 # --------------------------------------------------------------------------- #
+# Layout: 文字の枠を画像の幅で折り返し、互いに・対象に重ならない場所へ置く
+# --------------------------------------------------------------------------- #
+Rect = Tuple[int, int, int, int]
+
+_NO_LINE_START = "、。，．,.!?！？）)」』】〕・ーぁぃぅぇぉっゃゅょァィゥェォッャュョ:：%％"
+_NO_LINE_END = "（(「『【〔"
+
+MAX_CALLOUT_LINES = 3
+
+
+def wrap_text(text: str, max_width: int, measure, max_lines: int = MAX_CALLOUT_LINES) -> List[str]:
+    """``measure(str) -> 幅`` を使って折り返す。入りきらない分は「…」（全文は写真の下に出る）。"""
+    lines: List[str] = []
+    for para in str(text).split("\n"):
+        cur = ""
+        for ch in para:
+            if cur and measure(cur + ch) > max_width:
+                carry = ""
+                if ch in _NO_LINE_START and len(cur) > 1:
+                    cur, carry = cur[:-1], cur[-1]
+                while len(cur) > 1 and cur[-1] in _NO_LINE_END:
+                    cur, carry = cur[:-1], cur[-1] + carry
+                lines.append(cur)
+                cur = carry
+            cur += ch
+        lines.append(cur)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        last = lines[-1]
+        while last and measure(last + "…") > max_width:
+            last = last[:-1]
+        lines[-1] = last + "…"
+    return lines
+
+
+def _overlap(a: Rect, b: Rect) -> int:
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    return w * h if w > 0 and h > 0 else 0
+
+
+# 希望の場所が空いていないときに試す順
+_FALLBACK_POSITIONS = (
+    "top_right", "bottom_center", "bottom_left", "bottom_right", "top_center",
+    "center_right", "center_left", "center_top", "center_bottom",
+)
+
+
+def place_box(
+    position: Optional[str], box_w: int, box_h: int, img_w: int, img_h: int, taken: Sequence[Rect]
+) -> Point:
+    """希望の場所から順に試し、``taken`` と重ならない所（無ければ重なりが一番小さい所）を返す。"""
+    best: Optional[Tuple[int, Point]] = None
+    for pos in (position, *_FALLBACK_POSITIONS):
+        x, y = resolve_box_position(pos, box_w, box_h, img_w, img_h)
+        rect = (x, y, x + box_w, y + box_h)
+        cost = sum(_overlap(rect, t) for t in taken)
+        if cost == 0:
+            return (x, y)
+        if best is None or cost < best[0]:
+            best = (cost, (x, y))
+    assert best is not None
+    return best[1]
+
+
+# --------------------------------------------------------------------------- #
 # Element drawing (onto an RGBA overlay)
+# 各関数は描いた範囲を返す。後から描くものがそこを避ける。
 # --------------------------------------------------------------------------- #
 def _text_size(draw, text: str, font) -> Tuple[int, int]:
     try:
@@ -169,7 +236,7 @@ def _text_size(draw, text: str, font) -> Tuple[int, int]:
         return (len(text) * 8, 14)
 
 
-def _draw_step_number(draw, el: Dict, img_w: int, img_h: int) -> None:
+def _draw_step_number(draw, el: Dict, img_w: int, img_h: int, taken: Sequence[Rect]) -> Optional[Rect]:
     number = str(el.get("number", el.get("text", "")))
     radius = 35 if len(number) <= 2 else 50
     cx, cy = resolve_point(el.get("position") or "top_left", img_w, img_h)
@@ -190,39 +257,81 @@ def _draw_step_number(draw, el: Dict, img_w: int, img_h: int) -> None:
     except Exception:
         l = t = 0
     draw.text((cx - tw / 2 - l, cy - th / 2 - t), number, font=font, fill=WHITE + (255,))
+    return (cx - radius, cy - radius, cx + radius, cy + radius)
 
 
-def _draw_callout(draw, el: Dict, img_w: int, img_h: int) -> None:
+def _draw_text_box(
+    draw, el: Dict, img_w: int, img_h: int, taken: Sequence[Rect], font_px: int, default_position: str, label: bool
+) -> Optional[Rect]:
     text = str(el.get("text", "") or "")
     if not text:
-        return
-    lines = text.split("\n")
-    font = _load_font(CALLOUT_FONT_PX)
+        return None
+    font = _load_font(font_px)
     color = _as_rgb(el.get("color"), RED)
+    max_w = img_w - 30 - 2 * CALLOUT_PADDING
+    lines = wrap_text(text, max_w, lambda s: _text_size(draw, s, font)[0])
 
     sizes = [_text_size(draw, ln or " ", font) for ln in lines]
-    line_h = max((h for _, h in sizes), default=CALLOUT_FONT_PX) + 6
+    line_h = max((h for _, h in sizes), default=font_px) + 6
     box_w = max((w for w, _ in sizes), default=0) + 2 * CALLOUT_PADDING
     box_h = line_h * len(lines) + 2 * CALLOUT_PADDING
 
-    x, y = resolve_box_position(el.get("position") or "top_right", box_w, box_h, img_w, img_h)
+    x, y = place_box(el.get("position") or default_position, box_w, box_h, img_w, img_h, taken)
     draw.rectangle(
         [x, y, x + box_w, y + box_h],
         fill=WHITE + (CALLOUT_BOX_ALPHA,),
         outline=color + (255,),
         width=CALLOUT_BORDER,
     )
+    # 「★」で始まる札は、折り返した2行目からも同じ色にする
+    emphasize = label or "★" in text
     ty = y + CALLOUT_PADDING
     for ln in lines:
-        line_color = color if "★" in ln else DARK_GRAY
-        draw.text((x + CALLOUT_PADDING, ty), ln, font=font, fill=line_color + (255,))
+        draw.text((x + CALLOUT_PADDING, ty), ln, font=font, fill=(color if emphasize else DARK_GRAY) + (255,))
         ty += line_h
+    return (x, y, x + box_w, y + box_h)
 
 
-def _draw_arrow(draw, el: Dict, img_w: int, img_h: int) -> None:
-    direction = (el.get("direction") or "down").strip()
+def _draw_callout(draw, el: Dict, img_w: int, img_h: int, taken: Sequence[Rect]) -> Optional[Rect]:
+    return _draw_text_box(draw, el, img_w, img_h, taken, CALLOUT_FONT_PX, "top_right", False)
+
+
+def _draw_label(draw, el: Dict, img_w: int, img_h: int, taken: Sequence[Rect]) -> Optional[Rect]:
+    return _draw_text_box(draw, el, img_w, img_h, taken, LABEL_FONT_PX, "top_center", True)
+
+
+def _target_box(el: Dict, img_w: int, img_h: int) -> Optional[Rect]:
+    """写真で確かめた対象の範囲（locate の答え）。無ければ None。"""
+    try:
+        x1, y1, x2, y2 = (int(v) for v in el["box"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    x1, x2 = max(0, x1), min(img_w, x2)
+    y1, y2 = max(0, y1), min(img_h, y2)
+    return (x1, y1, x2, y2) if x2 > x1 and y2 > y1 else None
+
+
+def arrow_for_box(box: Rect, img_w: int, img_h: int) -> Tuple[Point, str]:
+    """対象の縁を指す矢印の先と向き。矢印の軸が画像に収まる側から指す。"""
+    x1, y1, x2, y2 = box
+    cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+    if y1 >= ARROW_LENGTH:
+        return (cx, y1), "down"
+    if img_h - y2 >= ARROW_LENGTH:
+        return (cx, y2), "up"
+    if x1 >= ARROW_LENGTH:
+        return (x1, cy), "right"
+    return (cx, max(ARROW_LENGTH, cy)), "down"
+
+
+def _draw_arrow(draw, el: Dict, img_w: int, img_h: int, taken: Sequence[Rect]) -> Optional[Rect]:
     color = _as_rgb(el.get("color"), RED)
-    ax, ay = resolve_point(el.get("position") or "center", img_w, img_h)
+    box = _target_box(el, img_w, img_h)
+    if box is not None:
+        (ax, ay), direction = arrow_for_box(box, img_w, img_h)
+    else:
+        direction = (el.get("direction") or "down").strip()
+        ax, ay = resolve_point(el.get("position") or "center", img_w, img_h)
     L = ARROW_LENGTH
     hd = ARROW_HEAD
 
@@ -242,53 +351,29 @@ def _draw_arrow(draw, el: Dict, img_w: int, img_h: int) -> None:
 
     draw.line([start, end], fill=color + (255,), width=ARROW_WIDTH)
     draw.polygon(head, fill=color + (255,))
-
-
-def _draw_highlight_circle(draw, el: Dict, img_w: int, img_h: int) -> None:
-    color = _as_rgb(el.get("color"), RED)
-    cx, cy = resolve_point(el.get("position") or "center", img_w, img_h)
-    radius = min(img_w, img_h) // 4
-    draw.ellipse(
-        [cx - radius, cy - radius, cx + radius, cy + radius],
-        outline=color + (255,),
-        width=4,
+    return (
+        min(start[0], end[0]) - hd // 2, min(start[1], end[1]),
+        max(start[0], end[0]) + hd // 2, max(start[1], end[1]),
     )
 
 
-def _draw_label(draw, el: Dict, img_w: int, img_h: int) -> None:
-    text = str(el.get("text", "") or "")
-    if not text:
-        return
+def _draw_highlight_circle(draw, el: Dict, img_w: int, img_h: int, taken: Sequence[Rect]) -> Optional[Rect]:
     color = _as_rgb(el.get("color"), RED)
-    font = _load_font(LABEL_FONT_PX)
-    tw, th = _text_size(draw, text, font)
-    pad = 10
-    box_w = tw + 2 * pad
-    box_h = th + 2 * pad
-    position = el.get("position") or "top_center"
-
-    # Reference label anchor points (y for top/bottom), x centered.
-    cx = (img_w - box_w) // 2
-    if position == "bottom_center":
-        y = img_h - th - 100
-    elif position == "center":
-        y = (img_h - box_h) // 2
-    else:  # top_center default
-        y = 100
-    x = max(0, min(cx, img_w - box_w))
-    y = max(0, min(int(y), img_h - box_h))
-
-    draw.rectangle(
-        [x, y, x + box_w, y + box_h],
-        fill=WHITE + (CALLOUT_BOX_ALPHA,),
-        outline=color + (255,),
-        width=3,
-    )
-    try:
-        l, t, _, _ = draw.textbbox((0, 0), text, font=font)
-    except Exception:
-        l = t = 0
-    draw.text((x + pad - l, y + pad - t), text, font=font, fill=color + (255,))
+    box = _target_box(el, img_w, img_h)
+    if box is not None:
+        # 四角の範囲がだ円の中に収まるように、少し大きく囲む
+        px = max(10, (box[2] - box[0]) // 5)
+        py = max(10, (box[3] - box[1]) // 5)
+        rect = (
+            max(3, box[0] - px), max(3, box[1] - py),
+            min(img_w - 3, box[2] + px), min(img_h - 3, box[3] + py),
+        )
+    else:
+        cx, cy = resolve_point(el.get("position") or "center", img_w, img_h)
+        radius = min(img_w, img_h) // 4
+        rect = (cx - radius, cy - radius, cx + radius, cy + radius)
+    draw.ellipse(list(rect), outline=color + (255,), width=4)
+    return rect
 
 
 _DRAWERS = {
@@ -298,6 +383,7 @@ _DRAWERS = {
     "highlight_circle": _draw_highlight_circle,
     "label": _draw_label,
 }
+_DRAW_ORDER = {"step_number": 0, "highlight_circle": 1, "arrow": 1, "callout": 2, "label": 3}
 
 
 # --------------------------------------------------------------------------- #
@@ -317,14 +403,18 @@ def render_semantic(image_bytes: bytes, elements: List[Dict]) -> bytes:
 
     overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    for el in elements or []:
-        if not isinstance(el, dict):
-            continue
+    # 番号と丸・矢印を先に描き、文字の枠はそれらと対象を避けて置く。
+    clean = [e for e in elements or [] if isinstance(e, dict)]
+    clean.sort(key=lambda e: _DRAW_ORDER.get(str(e.get("type", "")).strip(), 9))
+    taken: List[Rect] = [b for b in (_target_box(e, w, h) for e in clean) if b]
+    for el in clean:
         drawer = _DRAWERS.get(str(el.get("type", "")).strip())
         if drawer is None:
             continue
         try:
-            drawer(draw, el, w, h)
+            rect = drawer(draw, el, w, h, taken)
+            if rect is not None:
+                taken.append(rect)
         except Exception:  # pragma: no cover - defensive, never crash on one element
             continue
 

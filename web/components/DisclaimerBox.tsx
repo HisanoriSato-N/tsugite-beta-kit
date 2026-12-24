@@ -8,6 +8,11 @@ export default function DisclaimerBox({ source = "video" }: { source?: "video" |
         手順・注釈・安全上の注意は誤りを含む場合があります。
         現場での運用前に、必ず作業内容を理解した有識者による確認・修正を行ってください。
       </p>
+      {source === "video" && (
+        <p className="mt-1">
+          <b>〔AI補足〕</b>の印は、動画では触れていない、AI が足した一般的な内容です。自社の決まりに合うか確かめてください。
+        </p>
+      )}
     </div>
   );
 }
