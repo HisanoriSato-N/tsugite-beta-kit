@@ -5,7 +5,7 @@ import pytest
 
 from app import platform_core as pc
 from app import storage as storage_mod
-from test_login_required import _add_member, _make_manual, _org
+from tests.test_platform import _add_member, _make_manual, _org
 
 ITEMS = [
     {"id": "1", "after_step_no": "2", "missing": "底を留める", "why": "場面が飛んでいる", "is_safety": True, "resolved": False},
@@ -39,14 +39,17 @@ def test_resolve_is_saved_and_exports_are_rebuilt_once(client, made):
 
 
 def test_only_editors_of_the_company_can_resolve(client, made):
-    h, _tid, mid, calls = made
+    h, tid, mid, calls = made
     url = f"/api/manuals/{mid}/gaps"
+    published = _make_manual(client, tenant_id=tid, status="published")
     viewer = _add_member(client, h, "viewer")
     other, _ = _org(client, company="別の会社")
-    assert client.patch(f"{url}/1", headers=viewer, json={"resolved": True}).status_code == 403
+    # 見る人は、下書きは見えず、公開したものも直せない
+    assert client.patch(f"{url}/1", headers=viewer, json={"resolved": True}).status_code == 404
+    r = client.patch(f"/api/manuals/{published}/gaps/1", headers=viewer, json={"resolved": True})
+    assert r.status_code == 403
     assert client.patch(f"{url}/1", headers=other, json={"resolved": True}).status_code == 404
     assert client.get(url, headers=other).status_code == 404
-    assert client.patch(f"{url}/1", json={"resolved": True}).status_code == 401
     assert calls == []
 
 

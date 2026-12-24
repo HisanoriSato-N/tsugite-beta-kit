@@ -149,9 +149,9 @@ def test_long_warning_stays_inside_the_picture():
 
 
 def test_pointers_need_a_confirmed_place():
-    els = [{"type": "step_number"}, {"type": "arrow", "position": "center"}]
+    els = [{"type": "step_number"}, {"type": "arrow", "position": "center"}, {"type": "highlight_circle"}]
     placed = pipeline._place_pointers(els, locate.Location(0, (1, 2, 30, 40)))
-    assert placed[1]["box"] == [1, 2, 30, 40]
+    assert len(placed) == 2 and placed[1]["box"] == [1, 2, 30, 40]
     for loc in (None, locate.Location(0, None)):
         assert [e["type"] for e in pipeline._place_pointers(els, loc)] == ["step_number"]
     lost = pipeline._place_pointers(els, locate.Location(None, None))
@@ -175,14 +175,29 @@ def test_locate_converts_to_pixels_and_rejects_bad_answers():
     assert ask({"image_no": 7, "box": None}).image_no is None
 
 
-def test_wrong_scene_is_replaced_by_a_nearby_frame(monkeypatch):
+def _rec(ts):
+    return {"step": types.SimpleNamespace(timestamp_sec=ts)}
+
+
+def test_step_spans_end_at_the_next_step():
+    assert pipeline._step_spans([_rec(1.0), _rec(None), _rec(5.0), _rec(5.0), _rec(30.0)], 33.0) == [4.0, None, 12.0, 12.0, 3.0]
+    assert pipeline._step_spans([_rec(1.0)], None) == [2.0]
+
+
+def test_photo_is_taken_mid_action_and_retaken_when_the_scene_is_wrong(monkeypatch):
     np = pytest.importorskip("numpy")
     monkeypatch.setattr(pipeline, "_encode_png", lambda _i: b"x")
     kf = lambda t: types.SimpleNamespace(timestamp_sec=t, image=np.zeros((100, 200, 3)))  # noqa: E731
-    step = types.SimpleNamespace(step_no="1", title="t", description_md="d")
-    now, frames = kf(10.0), [kf(1.0), kf(9.0), kf(10.1), kf(12.0), kf(60.0)]
-    client = _client([{"image_no": None, "box": None}, {"image_no": 2, "box": [0, 0, 500, 500]}])
-    chosen, loc = pipeline._choose_frame(client, step, now, frames)
-    assert chosen.timestamp_sec == 12.0 and loc.box == (0, 0, 100, 50)
-    # 聞けなかったときも止まらない
-    assert pipeline._choose_frame(_client([]), step, now, frames) == (now, None)
+    monkeypatch.setattr(pipeline, "_shoot", lambda _v, sec: kf(sec))
+    step = types.SimpleNamespace(step_no="1", title="t", description_md="d", timestamp_sec=10.0)
+    hit = {"image_no": 1, "box": [0, 0, 500, 500]}
+    miss = {"image_no": None, "box": None}
+    choose = lambda answers, span=10.0: pipeline._choose_frame(_client(answers), step, kf(10.0), span, "v")  # noqa: E731
+    assert choose([hit])[0].timestamp_sec == 14.0
+    frame, loc = choose([miss, {"image_no": 3, "box": [0, 0, 500, 500]}])
+    assert frame.timestamp_sec == 17.0 and loc.box == (0, 0, 100, 50)
+    frame, loc = choose([miss, miss])
+    assert frame.timestamp_sec == 14.0 and loc.image_no is None
+    # 時刻の無い手順は今ある写真で確かめるだけ。聞けなかったときも止まらない
+    assert choose([hit], span=None)[0].timestamp_sec == 10.0
+    assert choose([])[1] is None

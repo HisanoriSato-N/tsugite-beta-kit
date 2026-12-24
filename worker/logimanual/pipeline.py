@@ -405,7 +405,8 @@ def _run_stages(session, storage, anthropic_client, job, video, local_video) -> 
     # ---- Stage 4 & 5: annotating (OCR coordinates + circle markers) ----
     _set_status(session, job, "annotating", 60, "注釈（赤丸番号）を描画中")
     _annotate_steps(
-        session, storage, job_id, keyframes, step_records, local_video, client=anthropic_client
+        session, storage, job_id, keyframes, step_records, local_video,
+        client=anthropic_client, duration_sec=info.duration_sec,
     )
     session.commit()
 
@@ -556,48 +557,75 @@ def _step_number_element(elements: List[Dict]) -> Optional[Dict]:
 
 
 _POINTER_TYPES = ("arrow", "highlight_circle")
-_LOCATE_CANDIDATES = 4
-_LOCATE_WINDOW_SEC = 12.0
+_STEP_SPAN_MAX_SEC = 12.0
+_FIRST_SHOT = 0.4                       # まず動作の途中（手順の時間の4割の所）で撮る
+_RETRY_SHOTS = (0.0, 0.2, 0.7, 0.95)    # 合わないときに見比べる所
 
 
-def _choose_frame(client, step, kf, keyframes):
+def _step_spans(step_records, duration_sec) -> List[Optional[float]]:
+    """各手順が、次の手順まで何秒続くか（時刻の無い手順は None）。"""
+    times = sorted({float(r["step"].timestamp_sec) for r in step_records if r["step"].timestamp_sec is not None})
+    end = float(duration_sec) if duration_sec else None
+    spans: List[Optional[float]] = []
+    for r in step_records:
+        ts = r["step"].timestamp_sec
+        if ts is None:
+            spans.append(None)
+            continue
+        after = next((t for t in times if t > float(ts)), end)
+        span = (after - float(ts)) if after is not None else 2.0
+        spans.append(min(_STEP_SPAN_MAX_SEC, max(0.0, span)))
+    return spans
+
+
+def _shoot(local_video, sec: float):
+    try:
+        return kf_stage.extract_sharpest_at(local_video, sec, window_sec=0.2, step_sec=0.1)
+    except Exception as exc:  # noqa: BLE001 - best-effort
+        log.warning("frame extract failed at %.1fs: %s", sec, exc)
+        return None
+
+
+def _choose_frame(client, step, fallback, span, local_video):
     """手順に合う写真と、対象の範囲を決める。戻り値は (写真, Location か None)。
 
-    まず今の写真だけで確かめ、場面が違うときだけ、近い時刻の写真も並べて選び直す。
+    手順の時刻は動作の始まりなので、そのままだと前の場面が写りやすい。まず動作の途中の1枚で
+    確かめ、場面が違うときだけ、その手順の時間の中の写真を並べて選び直す。
     AI に聞けなかったときは None（丸・矢印は付けない）。
     """
     def ask(frames):
         images = [(_encode_png(k.image), k.image.shape[1], k.image.shape[0]) for k in frames]
         return locate_stage.locate(images, step.title or "", step.description_md or "", client)
 
+    first = fallback
+    if span is not None:
+        first = _shoot(local_video, float(step.timestamp_sec) + span * _FIRST_SHOT) or fallback
     try:
-        found = ask([kf])
-        if found.image_no is not None:
-            return kf, found
-        near = [
-            k for k in keyframes
-            if 0.3 < abs(k.timestamp_sec - kf.timestamp_sec) <= _LOCATE_WINDOW_SEC
-        ]
-        near.sort(key=lambda k: abs(k.timestamp_sec - kf.timestamp_sec))
-        near = near[:_LOCATE_CANDIDATES]
-        if near:
-            found = ask(near)
+        found = ask([first])
+        if found.image_no is not None or not span:
+            return first, found
+        others = [_shoot(local_video, float(step.timestamp_sec) + span * at) for at in _RETRY_SHOTS]
+        others = [k for k in others if k is not None]
+        if others:
+            found = ask(others)
             if found.image_no is not None:
-                return near[found.image_no], found
-        return kf, found
+                return others[found.image_no], found
+        return first, found
     except Exception as exc:  # noqa: BLE001 - 丸が無くても手順は使える
         log.warning("locate failed for step %s: %s", step.step_no, exc)
-        return kf, None
+        return first, None
 
 
 def _place_pointers(elements: List[Dict], location) -> List[Dict]:
     """丸・矢印を、写真で確かめた範囲に合わせる。範囲が無ければ外す。"""
     box = location.box if location is not None else None
     out: List[Dict] = []
+    pointed = False
     for e in elements:
         if e.get("type") in _POINTER_TYPES:
-            if box is None:
+            if box is None or pointed:  # 確かめた対象は1つなので、丸・矢印も1つだけ
                 continue
+            pointed = True
             e = {**e, "box": list(box)}
         out.append(e)
     if location is not None and location.image_no is None:
@@ -609,9 +637,10 @@ def _place_pointers(elements: List[Dict], location) -> List[Dict]:
 
 
 def _annotate_steps(
-    session, storage, job_id, keyframes, step_records, local_video, client=None
+    session, storage, job_id, keyframes, step_records, local_video, client=None, duration_sec=None
 ) -> None:
-    for rec in step_records:
+    spans = _step_spans(step_records, duration_sec)
+    for rec, span in zip(step_records, spans):
         step = rec["step"]
 
         # ---- Per-step best-scene selection (Manus reference) ----
@@ -632,7 +661,7 @@ def _annotate_steps(
         semantic = rec.get("annotations") or []
         location = None
         if semantic and client is not None:
-            kf, location = _choose_frame(client, step, kf, keyframes)
+            kf, location = _choose_frame(client, step, kf, span, local_video)
             rec["location"] = location
 
         raw_png = _encode_png(kf.image)

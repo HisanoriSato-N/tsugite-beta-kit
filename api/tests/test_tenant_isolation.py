@@ -76,6 +76,7 @@ ROUTE_SPECS: dict = {
     ("PATCH", "/api/manuals/{manual_id}/source/steps/{step_id}"): (N, lambda i, m: {"json": {
         "needs_review": True}}),
     ("POST", "/api/manuals/{manual_id}/status"): (N, lambda i, m: {"json": {"status": "published"}}),
+    ("PATCH", "/api/manuals/{manual_id}/gaps/{gap_id}"): (N, lambda i, m: {"json": {"resolved": True}}),
     ("PATCH", "/api/manuals/{manual_id}/steps/{step_id}"): (N, lambda i, m: {"json": {"title": "乗っ取り"}}),
     ("POST", "/api/edit-proposals/{proposal_id}/apply"): (N, lambda i, m: {}),
     ("POST", "/api/edit-proposals/{proposal_id}/reject"): (N, lambda i, m: {}),
@@ -320,7 +321,7 @@ def _fill(path: str, i: dict, override: dict | None = None) -> str:
         "{promo_id}": i["promo_id"], "{learner_id}": i["learner_id"],
         "{assignment_id}": i["assignment_id"], "{activity_id}": i["activity_id"],
         "{pool_id}": i["pool_id"], "{location_id}": i["location_id"], "{import_id}": i["import_id"],
-        "{day}": i["day"],
+        "{day}": i["day"], "{gap_id}": "1",
         "{item_code:path}": i["fc_item"] if path.startswith("/api/forecast") else i["ops_item"],
     }
     for k, v in (override or {}).items():
