@@ -152,4 +152,4 @@ cd web && npm install && npm test && npm run lint && npm run typecheck && npm ru
 
 ## ライセンス
 
-未定（案は [`LICENSE_DRAFT.md`](LICENSE_DRAFT.md)）。
+[`LICENSE`](LICENSE)（TSUGITE β版 利用許諾）。自社の業務では無償で使い、改変できます。第三者への再配布・販売・貸与と、これを使ったサービスの提供はできません。他社の部品は [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)。
