@@ -46,6 +46,8 @@ PUBLIC_ROUTES = {
     ("GET", "/api/manuals/{manual_id}/captions"),
     ("GET", "/api/manuals/{manual_id}/quiz"),
     ("GET", "/api/manuals/{manual_id}/analysis"),
+    # 抜けていそうな工程の知らせ。読める範囲は can_read_manual が決める。AI は呼ばない
+    ("GET", "/api/manuals/{manual_id}/gaps"),
     ("GET", "/api/manuals/{manual_id}/export"),
     ("GET", "/api/manuals/{manual_id}/offline/{part}"),
     ("GET", "/api/manuals/{manual_id}/qr.png"),
@@ -524,7 +526,7 @@ def _hit_every_public_get(client, mid, aid, h):
     paths = [
         "/healthz", "/api/media/videos/shared/source.mp4",
         f"/api/manuals/{mid}", f"/api/manuals/{mid}/video", f"/api/manuals/{mid}/captions",
-        f"/api/manuals/{mid}/quiz", f"/api/manuals/{mid}/analysis",
+        f"/api/manuals/{mid}/quiz", f"/api/manuals/{mid}/gaps", f"/api/manuals/{mid}/analysis",
         f"/api/manuals/{mid}/export?format=md", f"/api/manuals/{mid}/export?format=pdf",
         f"/api/manuals/{mid}/export?format=html&lang=en", f"/api/manuals/{mid}/export?format=md&lang=vi",
         f"/api/manuals/{mid}/offline/video", f"/api/manuals/{mid}/offline/manual.json",

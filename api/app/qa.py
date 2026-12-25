@@ -27,6 +27,7 @@ from typing import Any, Callable
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from .claude_call import create_message
 from . import platform_core as pc
 from .config import settings
 from .db import AppUser, Manual, ManualSection, ManualStep, QaLog, Tenant
@@ -316,13 +317,12 @@ def ai_answer(question: str, candidates: list[Candidate]) -> AiResult:
             for c in candidates
         ],
     }
-    resp = client.messages.create(
+    resp = create_message(
+        client,
         model=qa_model(),
-        max_tokens=800,
+        max_tokens=6000,
         system=_SYSTEM,
-        tools=[{"name": "emit_answer", "description": "質問への答え", "input_schema": _ANSWER_SCHEMA}],
-        # 新しいモデルでは tool_choice の強制（tool/any）が使えないため auto にし、指示で道具を使わせる
-        tool_choice={"type": "auto"},
+        tool={"name": "emit_answer", "description": "質問への答え", "input_schema": _ANSWER_SCHEMA},
         messages=[{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
     )
     usage = getattr(resp, "usage", None)

@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from ..claude_call import create_message, model_label
 from .. import platform_core as pc
 from ..auth import (
     can_edit_manual,
@@ -30,6 +31,8 @@ from ..schemas import (
     AnnotationOut,
     CaptionsOut,
     FrameOut,
+    GapPatch,
+    GapsOut,
     GlossaryTermOut,
     ManualOut,
     ManualVideoOut,
@@ -43,6 +46,7 @@ from ..storage import (
     get_storage,
     output_analysis_key,
     output_captions_key,
+    output_gaps_key,
     output_key,
     output_quiz_key,
     output_translated_render_key,
@@ -423,6 +427,44 @@ def get_manual_quiz(
     return QuizOut.model_validate({"questions": questions or []})
 
 
+@router.get("/{manual_id}/gaps", response_model=GapsOut)
+def get_manual_gaps(
+    manual_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: AppUser | None = Depends(optional_user),
+) -> GapsOut:
+    """抜けていそうな工程の知らせ。無い（前の版で作った）ときは空。"""
+    _guard_read_soft(db, manual_id, user)
+    data = _read_json_artifact(get_storage(), output_gaps_key(str(manual_id)))
+    return GapsOut.model_validate({"items": (data or {}).get("items") or []})
+
+
+@router.patch("/{manual_id}/gaps/{gap_id}", response_model=GapsOut)
+def patch_manual_gap(
+    manual_id: uuid.UUID,
+    gap_id: str,
+    body: GapPatch,
+    db: Session = Depends(get_db),
+    user: AppUser = Depends(require_user),
+) -> GapsOut:
+    """知らせを確認済みにする（戻すこともできる）。書き出しも作り直す。"""
+    manual = _guard_read(db, manual_id, user)
+    if not can_edit_manual(manual, user):
+        raise HTTPException(status_code=403, detail="このマニュアルを直す権限がありません")
+    storage = get_storage()
+    key = output_gaps_key(str(manual_id))
+    data = _read_json_artifact(storage, key) or {}
+    items = data.get("items") or []
+    gap = next((g for g in items if g.get("id") == gap_id), None)
+    if gap is None:
+        raise HTTPException(status_code=404, detail="gap not found")
+    if bool(gap.get("resolved")) != body.resolved:
+        gap["resolved"] = body.resolved
+        storage.save_bytes(key, json.dumps(data, ensure_ascii=False).encode("utf-8"))
+        pc.enqueue_rerender(manual_id)
+    return GapsOut.model_validate({"items": items})
+
+
 # --------------------------------------------------------------------------
 # Work analysis (cache-through artifact; on-demand timing + AI 時短提案)
 # --------------------------------------------------------------------------
@@ -569,16 +611,16 @@ def _analysis_generate_kaizen(manual: Manual, step_times: list[dict], total_cycl
     )
     try:
         client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-        response = client.messages.create(
+        response = create_message(
+            client,
             model=settings.ANTHROPIC_MODEL,
-            max_tokens=4096,
+            max_tokens=12000,
             system=system,
-            tools=[{
+            tool={
                 "name": "emit_kaizen",
                 "description": "作業の時短改善提案（ECRS）を出力する",
                 "input_schema": _analysis_kaizen_schema(),
-            }],
-            tool_choice={"type": "tool", "name": "emit_kaizen"},
+            },
             messages=[{"role": "user", "content": "\n".join(lines)}],
         )
     except Exception:  # noqa: BLE001 - suggestions degrade gracefully
@@ -759,7 +801,7 @@ def get_manual_analysis(
         "expected_savings_sec_total": savings_total,
         "expected_cycle_after_sec": after,
         "expected_savings_cost_jpy": _cost_jpy(savings_total, rate) if savings_total else None,
-        "generated_by": settings.ANTHROPIC_MODEL if suggestions else None,
+        "generated_by": model_label(settings.ANTHROPIC_MODEL) if suggestions else None,
     }
 
     # Cache the artifact (best-effort; never fail the request on a write error).
@@ -827,6 +869,10 @@ _LABEL_SOURCE_JA: dict = {
         "本マニュアルはAI（{model}）が作業動画から自動生成したものです。"
         "内容には誤りが含まれる可能性があります。実際の運用前に、必ず有識者による"
         "内容確認・修正を行ってください。安全に関わる手順は特に入念にご確認ください。"
+    ),
+    "ai_note_legend": (
+        "〔AI補足〕の印は、動画では触れていない、AIが足した一般的な内容です。"
+        "自社の決まりに合うか確かめてください。"
     ),
     "critical_prefix": "★急所★",
     "critical_tag": "★急所",
@@ -1031,12 +1077,12 @@ def _translate_manual(manual: Manual, lang: str, analysis: dict | None = None) -
     )
     source_json = json.dumps(payload, ensure_ascii=False)
     try:
-        response = client.messages.create(
+        response = create_message(
+            client,
             model=settings.ANTHROPIC_MODEL,
-            max_tokens=8192,
+            max_tokens=24000,
             system=system,
-            tools=[emit_tool],
-            tool_choice={"type": "tool", "name": "emit_translation"},
+            tool=emit_tool,
             messages=[
                 {
                     "role": "user",

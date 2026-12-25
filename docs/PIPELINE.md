@@ -48,7 +48,8 @@
 
 **入力**: 文字起こし＋代表フレーム（base64、最大 20 枚）。
 
-- `stages/structure.py:structure_manual` が **claude-opus-4-8** を呼び、`domain/prompts/structure_instruction.md` のスキーマに沿った構造化 JSON を生成。
+- `stages/structure.py:structure_manual` が **claude-opus-5-6** を呼び、`domain/prompts/structure_instruction.md` のスキーマに沿った構造化 JSON を生成。
+- 同じ呼び出しで「抜けていそうな工程」（`missing_steps`）も答えさせ、`outputs/{manual_id}/gaps.json` に残す。動画に無い一般的な注意には〔AI補足〕の印を付ける。
 - 文字起こしに「フォークリフト」「フォーク」「爪」等が含まれるため、ドメイン判定は `forklift`（`manual_type=fieldwork`）に寄り、**先頭に安全セクション**を持つ 10 セクション構成になる。
 
 **構成ステージ JSON のサンプル（抜粋）**:
@@ -138,7 +139,8 @@
 
 **入力**: 注釈付き画像＋期待注釈一覧（marker_no / target_label）。
 
-- `stages/verify.py:verify_frame` が claude-opus-4-8 に注釈画像を渡し、「各マーカーが対象から 30px 以内」「文字を覆っていない」「番号順が手順順」を判定。**最小 2／最大 3 ラウンド**。
+- 丸・矢印の場所は、描く前に `stages/locate.py:locate` が実際の写真で確かめる。写真は動作の途中（次の手順までの4割の所）で撮り、場面が違えばその手順の時間の中の4枚から選び直し、どれにも写っていなければ丸・矢印を付けず「参考画像」と出す。
+- 意味的注釈の無い手順（OCR で場所を探すもの）だけ、`stages/verify.py:verify_frame` が claude-opus-5-6 に注釈画像を渡し、「各マーカーが対象から 30px 以内」「文字を覆っていない」「番号順が手順順」を判定。1回だけ。
 - 合格時、その frame の `annotations.verified=true`。
 - ログ 1 行（JSON）を `outputs/3e8d.../verification_log.txt` に追記。例:
 
@@ -174,7 +176,7 @@ outputs/3e8d.../verification_log.txt
 完成マニュアルは安全第一フォーマットで構成される。
 
 1. **タイトル＋メタ**（文書番号 LM-FW-FORK-001 / 版 v1.0 / 作成日）。
-2. **⚠️ AI生成に関する注意ボックス**（claude-opus-4-8 が自動生成、運用前に有識者確認を促す）。
+2. **⚠️ AI生成に関する注意ボックス**（claude-opus-5-6 が自動生成、運用前に有識者確認を促す）。
 3. **🦺 安全上の注意（最初のセクション）** — 有資格者限定、挟まれ・転倒・落下物への警告、PPE（安全靴・ヘルメット・高視認性ベスト）。
 4. **作業概要 / 使用する工具・保護具 / 作業環境 / 重要ポイント（3 つの急所）**。
 5. **詳細手順** — 各ステップに **番号マーカー注釈画像**（赤丸＋白数字）、本文「❶ …の『…』を…します」、**操作ボックス**「操作: ❶… → ❷…」、`★急所★` 強調、危険ステップには **⚠危険ボックス**（「爪と床・荷の間は挟まれ危険」等）。

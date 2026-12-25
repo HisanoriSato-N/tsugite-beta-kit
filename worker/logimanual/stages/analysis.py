@@ -36,6 +36,7 @@ from __future__ import annotations
 import logging
 from typing import Dict, List, Optional
 
+from ..claude_call import create_message, model_label
 from ..config import settings
 from .quiz import _extract_tool_input, _summarize_manual
 
@@ -329,12 +330,12 @@ def generate_suggestions(
     }
     summary = _summarize_manual(structured_manual_or_sections)
     timing = _timing_text(step_times, total_cycle_sec)
-    response = client.messages.create(
+    response = create_message(
+        client,
         model=model,
-        max_tokens=4096,
+        max_tokens=12000,
         system=_KAIZEN_INSTRUCTION,
-        tools=[emit_tool],
-        tool_choice={"type": "tool", "name": "emit_kaizen"},
+        tool=emit_tool,
         messages=[
             {
                 "role": "user",
@@ -420,5 +421,5 @@ def build_analysis(
         "expected_savings_sec_total": savings_total,
         "expected_cycle_after_sec": after,
         "expected_savings_cost_jpy": _cost_jpy(savings_total, rate) if savings_total else None,
-        "generated_by": (model or settings.anthropic_model) if suggestions else None,
+        "generated_by": model_label(model or settings.anthropic_model) if suggestions else None,
     }

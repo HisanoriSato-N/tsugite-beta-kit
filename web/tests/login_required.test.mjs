@@ -133,7 +133,7 @@ test("L8 トップの「作る」はログインしていなければログイ�
 // ---------------------------------------------------------------- 共有ページ
 test("L9 共有ページでは編集・作成のボタンを出さない（直せる人だけ）", () => {
   const page = read("app/manuals/[id]/page.tsx");
-  assert.match(page, /\{me && <ManualAdminPanel manual=\{manual\} me=\{me\} onChanged=\{reload\} \/>\}/);
+  assert.match(page, /\{me && \(\s*<ManualAdminPanel\s/);
   assert.equal((page.match(/showEdit=\{!!manual\.can_edit\}/g) || []).length, 3);
   assert.match(page, /\{me && \(\s*<Link href="\/upload"/);
   assert.match(page, /\{manual\.can_edit \? "書き出し・編集" : "書き出し"\}/);

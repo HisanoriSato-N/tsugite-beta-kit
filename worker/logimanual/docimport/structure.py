@@ -14,6 +14,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
+from ..claude_call import create_message
 from .extract import Block, Doc, _NUM_LINE
 
 log = logging.getLogger("logimanual.docimport.structure")
@@ -114,12 +115,12 @@ def ai_structure(doc: Doc, client, model: str, title_hint: Optional[str] = None)
     head = f"ファイル名：{doc.filename}\n形式：{doc.format}\n"
     if title_hint:
         head += f"利用者が付けた題名：{title_hint}\n"
-    resp = client.messages.create(
+    resp = create_message(
+        client,
         model=model,
-        max_tokens=12000,
+        max_tokens=24000,
         system=_SYSTEM,
-        tools=[{"name": "emit_manual", "description": "手順に分けたマニュアル", "input_schema": _PLAN_SCHEMA}],
-        tool_choice={"type": "auto"},
+        tool={"name": "emit_manual", "description": "手順に分けたマニュアル", "input_schema": _PLAN_SCHEMA},
         messages=[{"role": "user", "content": head + "\n" + prompt}],
     )
     usage = getattr(resp, "usage", None)

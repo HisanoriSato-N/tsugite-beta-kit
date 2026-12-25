@@ -230,6 +230,19 @@ export interface QuizResponse {
 //   GET /api/manuals/{id}/analysis
 // --------------------------------------------------------------------------
 /** 1手順の実測時間・コスト（動画タイムスタンプから決定的に計算）。 */
+/** 抜けていそうな工程の知らせ。GET /api/manuals/{id}/gaps */
+export interface ManualGap {
+  id: string;
+  after_step_no: string | null;
+  after_title: string | null;
+  before_step_no: string | null;
+  before_title: string | null;
+  missing: string;
+  why: string;
+  is_safety: boolean;
+  resolved: boolean;
+}
+
 export interface WorkAnalysisStep {
   step_no: string | null;
   title: string;

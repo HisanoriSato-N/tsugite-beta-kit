@@ -79,7 +79,7 @@ API は worker のコードを一切 import せず、**RQ にジョブ名文字�
 1. **probe（解析）** — `stages/probe.py`。FFprobe で尺・解像度・fps を取得し `videos` 行へ反映。数 GB 動画はストレージからローカルへ取り出して（S3 の場合は一時ファイル化）FFmpeg に渡す（`pipeline._localize`）。
 2. **keyframes（キーフレーム抽出）** — `stages/keyframes.py`。FFmpeg のシーン検出 `select='gt(scene,0.3)'` ＋ グリッドサンプリング（既定 20 秒間隔）で候補タイムスタンプを生成。各候補について **±0.5 秒の範囲をコマ単位で走査し、ラプラシアン分散（鮮明度）が最大のフレームを選択**してモーションブラーを回避（`extract_sharpest_at` / `pick_sharpest`）。
 3. **transcribe（文字起こし）** — `stages/transcribe.py`。faster-whisper（`WHISPER_MODEL=large-v3`）で日本語音声を区間付きで文字起こし。失敗してもベストエフォートで継続。
-4. **structure（構成生成）** — `stages/structure.py`。**claude-opus-4-8**（`ANTHROPIC_MODEL`）に、代表フレーム画像（base64）＋文字起こしを渡し、マニュアルの構造化 JSON を生成。プロンプトは `domain/prompts/structure_instruction.md`（ドメインパックが import 可能な場合）を使用し、不可時はインライン版にフォールバック。出力は `manuals / manual_sections / manual_steps / glossary_terms` 行へ展開。
+4. **structure（構成生成）** — `stages/structure.py`。**claude-opus-5-6**（`ANTHROPIC_MODEL`）に、代表フレーム画像（base64）＋文字起こしを渡し、マニュアルの構造化 JSON を生成。プロンプトは `domain/prompts/structure_instruction.md`（ドメインパックが import 可能な場合）を使用し、不可時はインライン版にフォールバック。出力は `manuals / manual_sections / manual_steps / glossary_terms` 行へ展開。
 5. **OCR + annotate（座標確定＋マーカー描画）** — `stages/ocr.py` + `stages/annotate.py`。各ステップの `annotation_targets` を **PaddleOCR**（`OCR_ENGINE=paddle`、失敗時 Tesseract `jpn`）の認識結果とファジーマッチして bbox（座標）を確定（`source='ocr'`）。一致しなければ画面中央へ LLM 由来の暫定配置（`source='llm'`）。**番号マーカー（赤丸 36px・白抜き数字 22pt 太字）** をフレームに描画（`annotate_image`）。危険ステップには黄/黒ハッチの危険オーバーレイ、PII には黒マスクを重畳。
 6. **verify（視覚検証ループ）** — `stages/verify.py`。注釈付き画像を再びビジョン LLM に渡し、「各マーカーが対象から 30px 以内か」「文字を覆っていないか」「番号順が手順順か」を判定。**最小 2 ラウンド・最大 3 ラウンド**（`verify_min_rounds` / `verify_max_rounds`）。合格した注釈は `annotations.verified=true`。結果は `verification_log.txt` に追記。
 7. **render: HTML/MD 生成** — `render/render.py` + Jinja2 テンプレート（`render/manual.html.j2` / `manual.md.j2`）。1 ページ目に **AI 生成注意書きボックス**、`safety` セクションの強調、`★急所★`、`⚠危険` ボックス、操作ボックス、用語集を出力。
@@ -159,7 +159,7 @@ LLM 出力 JSON とカラムの対応表は `domain/prompts/structure_instructio
 - **赤丸 (#FF0000) 直径 36px ＋ 白抜き数字 22pt 太字**。マーカー中心は bbox 左上から (-20, -20)、画面端では右上 (+20, -20) にフォールバックし、円全体が画面内に収まるようクランプ（`marker_center`）。
 - **赤枠（バウンディングボックス）の廃止理由**: 赤枠は対象そのものを覆って視認性を下げ、複数対象が重なると判別困難になる。番号マーカーなら対象の脇に小さく置け、本文の「❶ …」記述と 1:1 で対応し、印刷でも潰れない。
 - **危険オーバーレイ** (`kind=danger`): 黄 (#FFC107) / 黒の斜めハッチ、約 50% アルファ。**PII マスク** (`kind=mask`): #333 矩形＋`[*****]`。
-- **AI 注意書きボックス**: レンダリング側（`manual.html.j2` の `.ai-disclaimer`）が 1 ページ目に必ず付与。「本マニュアルは AI（claude-opus-4-8）が自動生成。誤りを含む可能性があり、運用前に有識者の確認・修正を要する」旨を明記。
+- **AI 注意書きボックス**: レンダリング側（`manual.html.j2` の `.ai-disclaimer`）が 1 ページ目に必ず付与。「本マニュアルは AI（claude-opus-5-6）が自動生成。誤りを含む可能性があり、運用前に有識者の確認・修正を要する」旨を明記。
 - **視覚検証ループ (v4.1)**: マーカー位置・被覆・順序を LLM で再検査し、合格を `verified` に記録（第 6 ステージ）。
 
 ## 8. 大容量チャンクアップロード設計

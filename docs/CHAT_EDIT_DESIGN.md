@@ -38,7 +38,7 @@ POST /manuals/{id}/edit-proposals   … 変更案を保存（status=pending, bas
 
 - 直せる欄：手順の `title`・`description_md`・`safety_warning`・`op_box_md`・`is_critical`。
 - AI の呼び出し：Anthropic Messages API、tool `emit_step_edit`（欄ごとの新しい値と説明を返させる）。
-  モデルは環境変数 `CHAT_EDIT_MODEL`、無ければ `ANTHROPIC_MODEL`（既定 `claude-opus-4-8`）。鍵が無い環境では 503 を返し、画面は「手で直す」へ案内する。
+  モデルは環境変数 `CHAT_EDIT_MODEL`、無ければ `ANTHROPIC_MODEL`（既定 `claude-opus-5-6`）。鍵が無い環境では 503 を返し、画面は「手で直す」へ案内する。
 - 権限：会社のないマニュアル（導入前からあるもの）は従来どおり誰でも直せる。会社のマニュアルは同じ会社の 管理者・作る人・確認する人 だけ。見る人は不可。他社からは 404。
 
 ## 4. これから（未着手）

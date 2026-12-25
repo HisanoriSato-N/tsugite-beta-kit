@@ -28,6 +28,14 @@
   }
   .ai-disclaimer .title { font-weight: bold; margin-bottom: 6px; }
 
+  .gaps-box {
+    background: #FDEDEC; border: 2px solid #D9534F; border-radius: 6px;
+    padding: 14px 18px; margin: 16px 0 24px; font-size: 10.5pt;
+  }
+  .gaps-box .title { font-weight: bold; font-size: 12pt; color: #B52B27; }
+  .gaps-box p { margin: 6px 0; }
+  .gaps-box li { margin: 6px 0; }
+
   .op-box {
     background: #EBF5FF; border-left: 4px solid #1a56db;
     padding: 10px 14px; margin: 10px 0; border-radius: 0 4px 4px 0;
@@ -118,8 +126,20 @@
 
   <div class="ai-disclaimer">
     <div class="title">{{ L.disclaimer_title }}</div>
-    {{ L.disclaimer_body.format(model=model_id) }}
+    {{ L.disclaimer_body.format(model=model_id) }}<br>{{ L.ai_note_legend }}
   </div>
+
+  {% if gaps %}
+  <div class="gaps-box">
+    <div class="title">⚠ {{ L.gaps_title }}</div>
+    <p>{{ L.gaps_note }}</p>
+    <ul>
+      {% for g in gaps %}
+      <li><strong>{% if g.after_step_no %}{{ L.gaps_after.replace('{no}', g.after_step_no|string) }}{% elif g.before_step_no %}{{ L.gaps_first }}{% else %}{{ L.gaps_unknown }}{% endif %}{% if g.is_safety %}（{{ L.gaps_safety }}）{% endif %}: {{ g.missing }}</strong>{% if g.why %}<br>{{ g.why }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
 
   {% for section in sections %}
   <section>

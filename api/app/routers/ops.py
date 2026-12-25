@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from ..claude_call import create_message
 from ..config import settings
 from .. import tenancy
 from ..db import (
@@ -630,16 +631,16 @@ def _wms_propose_mapping(headers: list[str], sample_rows: list[dict]) -> tuple[d
         for i, row in enumerate(sample_rows[:8], 1):
             lines.append(f"行{i}: " + " | ".join(str(row.get(h, "")) for h in headers))
         user = "次のCSVの列を正準フィールドに対応付けてください。\n\n" + "\n".join(lines)
-        resp = client.messages.create(
+        resp = create_message(
+            client,
             model=settings.ANTHROPIC_MODEL,
-            max_tokens=1024,
+            max_tokens=6000,
             system=wms_engine.mapping_instruction(),
-            tools=[{
+            tool={
                 "name": "emit_mapping",
                 "description": "正準フィールド → 元列名 の対応を返す",
                 "input_schema": wms_engine.mapping_tool_schema(),
-            }],
-            tool_choice={"type": "tool", "name": "emit_mapping"},
+            },
             messages=[{"role": "user", "content": user}],
         )
         raw = None

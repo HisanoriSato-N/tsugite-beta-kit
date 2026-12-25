@@ -14,6 +14,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
+from ..claude_call import create_message
 from ..config import settings
 
 try:
@@ -68,9 +69,10 @@ def _check_once(
 ) -> VerificationResult:
     b64 = base64.standard_b64encode(annotated_png).decode("utf-8")
     prompt = _VERIFY_PROMPT.format(expected=_expected_block(markers))
-    response = client.messages.create(
+    response = create_message(
+        client,
         model=model,
-        max_tokens=2000,
+        max_tokens=6000,
         messages=[
             {
                 "role": "user",

@@ -47,7 +47,7 @@ class Settings:
 
     # --- LLM (Anthropic) ---
     anthropic_api_key: str = field(default_factory=lambda: _env("ANTHROPIC_API_KEY", ""))
-    anthropic_model: str = field(default_factory=lambda: _env("ANTHROPIC_MODEL", "claude-opus-4-8"))
+    anthropic_model: str = field(default_factory=lambda: _env("ANTHROPIC_MODEL", "latest"))
 
     # --- ASR / OCR ---
     # Default to a CPU-safe model: the worker runs on CPU (Railway, no GPU), and
@@ -56,6 +56,8 @@ class Settings:
     # an extremely long time. "small" is a solid CPU/quality balance for ja.
     # Set WHISPER_MODEL=large-v3 explicitly when running on a GPU worker.
     whisper_model: str = field(default_factory=lambda: _env("WHISPER_MODEL", "small"))
+    # auto = 話している言語を見分ける。ja などのコードを書くとその言語に固定する。
+    whisper_language: str = field(default_factory=lambda: _env("WHISPER_LANGUAGE", "auto"))
     ocr_engine: str = field(default_factory=lambda: _env("OCR_ENGINE", "paddle"))
 
     # --- Misc ---

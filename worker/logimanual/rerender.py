@@ -38,6 +38,7 @@ def rerender(manual_id: str) -> Dict[str, str]:
 
     storage = storagemod.get_storage()
     analysis = _read_json(storage, storagemod.output_analysis_key(manual_id))
+    gaps = _read_json(storage, storagemod.output_gaps_key(manual_id))
     with db.session_scope() as session:
         stmt = (
             select(db.Manual)
@@ -56,6 +57,6 @@ def rerender(manual_id: str) -> Dict[str, str]:
         manual.sections.sort(key=lambda s: s.order_idx)
         for s in manual.sections:
             s.steps.sort(key=lambda st: st.order_idx)
-        _render(session, storage, manual, manual_id, analysis=analysis)
+        _render(session, storage, manual, manual_id, analysis=analysis, gaps=gaps)
     log.info("rerendered manual %s", manual_id)
     return {"manual_id": manual_id, "status": "rendered"}

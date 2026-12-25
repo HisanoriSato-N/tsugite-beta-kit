@@ -16,6 +16,7 @@ from typing import Dict, List, Optional
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from ..claude_call import model_label
 from ..config import settings
 from .. import storage as storagemod
 from .i18n import LABELS_JA, labels_for
@@ -85,6 +86,7 @@ class RenderInputs:
     manual_url: Optional[str] = None    # hosted web-manual URL (QR target)
     qr_data_uri: Optional[str] = None   # inline QR PNG data URI (None -> hidden)
     analysis: Optional[Dict] = None     # work_analysis.json dict (None -> section hidden)
+    gaps: Optional[List[Dict]] = None   # まだ確認していない、抜けていそうな工程
     labels: Optional[Dict] = None       # translated UI labels (None -> ja defaults)
 
 
@@ -145,10 +147,11 @@ def _context(inputs: RenderInputs) -> Dict:
         "sections": inputs.sections,
         "glossary": inputs.glossary,
         "date": _today(),
-        "model_id": settings.anthropic_model,
+        "model_id": model_label(settings.anthropic_model),
         "manual_url": inputs.manual_url,
         "qr_data_uri": inputs.qr_data_uri,
         "analysis": inputs.analysis,
+        "gaps": inputs.gaps or [],
         "L": labels,
     }
 

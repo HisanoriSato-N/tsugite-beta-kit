@@ -51,7 +51,7 @@ class Settings:
 
         # --- LLM (Anthropic) — used for on-demand translation ---
         self.ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "") or ""
-        self.ANTHROPIC_MODEL: str = os.getenv("ANTHROPIC_MODEL", "claude-opus-4-8")
+        self.ANTHROPIC_MODEL: str = os.getenv("ANTHROPIC_MODEL", "latest")
 
         # --- Google Maps (optional) — ⑧配送ルートの実道路距離・所要時間 ---
         # 未設定なら route エンジンは直線距離（ハバサイン）にフォールバックする。
