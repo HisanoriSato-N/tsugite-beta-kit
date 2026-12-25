@@ -29,6 +29,9 @@ from .stages import structure as structure_stage
 from .stages import quiz as quiz_stage
 from .stages import analysis as analysis_stage
 from .stages import gaps as gaps_stage
+from .stages import review as review_stage
+from . import gemini_client
+from .claude_call import model_label
 from .stages import locate as locate_stage
 from .stages import ocr as ocr_stage
 from .stages import annotate as annotate_stage
@@ -41,7 +44,7 @@ log = logging.getLogger("logimanual.pipeline")
 # Bump this whenever worker behavior changes. It is surfaced in jobs.stage_detail
 # so you can confirm — without Railway log access — which worker build is
 # actually processing a job (e.g. after a redeploy).
-PIPELINE_VERSION = "2026.12-locate-gaps"
+PIPELINE_VERSION = "2026.12-gemini-draft"
 
 
 # --------------------------------------------------------------------------- #
@@ -92,13 +95,15 @@ def _persist_captions_best_effort(storage, manual_id: str, segments) -> None:
         log.warning("failed to persist captions for manual %s", manual_id, exc_info=True)
 
 
-def _persist_gaps_best_effort(storage, manual_id: str, structured, step_records):
+def _persist_gaps_best_effort(storage, manual_id: str, structured, step_records, ai_label=None):
     """抜けていそうな工程を gaps.json に残す。無くても空で残す。失敗しても作成は止めない。"""
     import json
 
     try:
         steps = [{"step_no": r["step"].step_no, "title": r["step"].title} for r in step_records]
         gaps = gaps_stage.build_gaps(getattr(structured, "missing_steps", None), steps)
+        if ai_label:
+            gaps["ai_label"] = ai_label
         storage.save_bytes(
             storagemod.output_gaps_key(manual_id),
             json.dumps(gaps, ensure_ascii=False).encode("utf-8"),
@@ -108,6 +113,24 @@ def _persist_gaps_best_effort(storage, manual_id: str, structured, step_records)
     except Exception:  # noqa: BLE001 - 付属データ
         log.warning("failed to persist gaps for manual %s", manual_id, exc_info=True)
         return None
+
+
+def _review_draft(structured, transcript, frames, draft_client, anthropic_client) -> Optional[str]:
+    """Gemini が下書きしたときだけ、Claude が点検する。戻り値は作った AI の表示名（Claude だけなら None）。
+
+    点検が動かなくても作成は止めない。代わりに、点検できていないことを抜けの知らせの枠に出す。
+    """
+    if "emit_manual" not in getattr(draft_client, "wrote", ()):
+        return None
+    drafted = f"{draft_client.model}（下書き）"
+    try:
+        fixed = review_stage.review_manual(structured, transcript, frames, anthropic_client)
+        log.info("review: %d 件直しました", fixed)
+        return f"{drafted}・{model_label(settings.anthropic_model)}（点検）"
+    except Exception:  # noqa: BLE001 - 点検できないことは画面に出す
+        log.warning("最後の点検ができませんでした", exc_info=True)
+        structured.missing_steps = [dict(review_stage.NOT_REVIEWED), *structured.missing_steps]
+        return f"{drafted}・点検なし"
 
 
 def _persist_quiz_best_effort(storage, anthropic_client, manual_id: str, structured) -> None:
@@ -322,11 +345,13 @@ def _run_stages(session, storage, anthropic_client, job, video, local_video) -> 
         structure_stage.FrameRef(timestamp_sec=k.timestamp_sec, png_bytes=_encode_png(k.image))
         for k in keyframes
     ]
+    draft_client = gemini_client.draft_client(anthropic_client)
     structured = structure_stage.structure_manual(
-        transcript, frame_refs, client=anthropic_client,
+        transcript, frame_refs, client=draft_client,
         duration_sec=info.duration_sec, tempo=tempo,
         language=transcribe_stage.spoken_language(segments),
     )
+    ai_label = _review_draft(structured, transcript, frame_refs, draft_client, anthropic_client)
 
     manual = db.Manual(
         job_id=job.id,
@@ -400,13 +425,13 @@ def _run_stages(session, storage, anthropic_client, job, video, local_video) -> 
     # already-captured `segments`. A failure here must never fail the job.
     _persist_captions_best_effort(storage, manual_id, segments)
 
-    gaps = _persist_gaps_best_effort(storage, manual_id, structured, step_records)
+    gaps = _persist_gaps_best_effort(storage, manual_id, structured, step_records, ai_label)
 
     # ---- Stage 4 & 5: annotating (OCR coordinates + circle markers) ----
     _set_status(session, job, "annotating", 60, "注釈（赤丸番号）を描画中")
     _annotate_steps(
         session, storage, job_id, keyframes, step_records, local_video,
-        client=anthropic_client, duration_sec=info.duration_sec,
+        client=draft_client, duration_sec=info.duration_sec,
     )
     session.commit()
 
@@ -425,7 +450,7 @@ def _run_stages(session, storage, anthropic_client, job, video, local_video) -> 
     # Best-effort like captions/quiz: a failure here must never fail the job.
     _set_status(session, job, "verifying", 85, "作業時間・時短改善を分析中")
     analysis = _persist_analysis_best_effort(
-        storage, anthropic_client, manual_id, structured, step_records, video
+        storage, draft_client, manual_id, structured, step_records, video
     )
 
     # ---- Stage 7/8: rendering ----
@@ -438,7 +463,7 @@ def _run_stages(session, storage, anthropic_client, job, video, local_video) -> 
     job = _render_best_effort(session, storage, job, manual, manual_id, analysis, gaps)
 
     # Auto-generate a comprehension quiz artifact (best-effort, like rendering).
-    _persist_quiz_best_effort(storage, anthropic_client, manual_id, structured)
+    _persist_quiz_best_effort(storage, draft_client, manual_id, structured)
 
     _set_status(session, job, "done", 100, "完了")
     return manual_id
@@ -559,7 +584,8 @@ def _step_number_element(elements: List[Dict]) -> Optional[Dict]:
 _POINTER_TYPES = ("arrow", "highlight_circle")
 _STEP_SPAN_MAX_SEC = 12.0
 _FIRST_SHOT = 0.4                       # まず動作の途中（手順の時間の4割の所）で撮る
-_RETRY_SHOTS = (0.0, 0.2, 0.7, 0.95)    # 合わないときに見比べる所
+_RETRY_BACK_SEC = (5.0, 2.0)            # 合わないときに見比べる所：AI の時刻は遅れることがあるので、少し前と
+_RETRY_SHOTS = (0.1, 0.7, 0.95)         # 手順の時間の中
 
 
 def _step_spans(step_records, duration_sec) -> List[Optional[float]]:
@@ -590,7 +616,7 @@ def _choose_frame(client, step, fallback, span, local_video):
     """手順に合う写真と、対象の範囲を決める。戻り値は (写真, Location か None)。
 
     手順の時刻は動作の始まりなので、そのままだと前の場面が写りやすい。まず動作の途中の1枚で
-    確かめ、場面が違うときだけ、その手順の時間の中の写真を並べて選び直す。
+    確かめ、場面が違うときだけ、その手順の時間の中と少し前の写真を並べて選び直す。
     AI に聞けなかったときは None（丸・矢印は付けない）。
     """
     def ask(frames):
@@ -604,7 +630,9 @@ def _choose_frame(client, step, fallback, span, local_video):
         found = ask([first])
         if found.image_no is not None or not span:
             return first, found
-        others = [_shoot(local_video, float(step.timestamp_sec) + span * at) for at in _RETRY_SHOTS]
+        start = float(step.timestamp_sec)
+        times = [start - back for back in _RETRY_BACK_SEC if start >= back] + [start + span * at for at in _RETRY_SHOTS]
+        others = [_shoot(local_video, t) for t in times]
         others = [k for k in others if k is not None]
         if others:
             found = ask(others)
@@ -888,6 +916,7 @@ def _render(session, storage, manual, manual_id, analysis=None, gaps=None) -> No
         glossary=glossary_out,
         analysis=analysis,
         gaps=gaps_stage.open_items(gaps),
+        ai_label=(gaps or {}).get("ai_label"),
     )
     # Pass the public web base URL so render_all generates the QR code pointing
     # at the hosted web manual ({web_base_url}/manuals/{manual_id}).

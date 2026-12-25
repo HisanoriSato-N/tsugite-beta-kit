@@ -102,7 +102,7 @@ bash scripts/run_sample.sh         # 見本動画からマニュアルを1本作
 ```
 
 - 画面: http://localhost:3000 ／ API: http://localhost:8000/healthz（どちらもこのパソコンの中だけで開く。ログインは無い）
-- 必須の鍵は `ANTHROPIC_API_KEY` だけ。`GOOGLE_MAPS_API_KEY`（配送ルート）は任意。保存先はローカル（S3/R2 は使わない）
+- 必須の鍵は `ANTHROPIC_API_KEY` だけ。`GOOGLE_MAPS_API_KEY`（配送ルート）と `GEMINI_API_KEY`（下書きを Gemini にして費用を下げる）は任意。保存先はローカル（S3/R2 は使わない）
 - 物流改善メニューを隠す: `.env` の `SHOW_OPS_MENU=0` → `docker compose up -d --build web`
 
 ## 物流特化テンプレート一覧（8 種）

@@ -46,6 +46,11 @@
 
 ## ステージ 3 — structure（status: `structuring`）
 
+> **下書きを作る AI**：`GEMINI_API_KEY` があるときは、構造化・写真の場所決め・理解度テスト・改善提案を Gemini が作る
+> （`gemini_client.py:DraftClient`。Claude の SDK と同じ形で呼べる）。そのあと `stages/review.py` で Claude が安全と作り足しを点検し、
+> 直す所だけを当てはめる。Gemini が失敗した回は Claude が作る。点検が動かないときは、抜けの知らせの枠に「点検ができていません」と出す。
+> キーが無ければ全部 Claude で、点検の段は無い。作った AI の名前は `gaps.json` の `ai_label` に残し、書き出しに出す。
+
 **入力**: 文字起こし＋代表フレーム（base64、最大 20 枚）。
 
 - `stages/structure.py:structure_manual` が **claude-opus-5-6** を呼び、`domain/prompts/structure_instruction.md` のスキーマに沿った構造化 JSON を生成。
@@ -139,7 +144,7 @@
 
 **入力**: 注釈付き画像＋期待注釈一覧（marker_no / target_label）。
 
-- 丸・矢印の場所は、描く前に `stages/locate.py:locate` が実際の写真で確かめる。写真は動作の途中（次の手順までの4割の所）で撮り、場面が違えばその手順の時間の中の4枚から選び直し、どれにも写っていなければ丸・矢印を付けず「参考画像」と出す。
+- 丸・矢印の場所は、描く前に `stages/locate.py:locate` が実際の写真で確かめる。写真は動作の途中（次の手順までの4割の所）で撮り、場面が違えばその手順の時間の中の3枚と、2秒前・5秒前の2枚から選び直し、どれにも写っていなければ丸・矢印を付けず「参考画像」と出す。
 - 意味的注釈の無い手順（OCR で場所を探すもの）だけ、`stages/verify.py:verify_frame` が claude-opus-5-6 に注釈画像を渡し、「各マーカーが対象から 30px 以内」「文字を覆っていない」「番号順が手順順」を判定。1回だけ。
 - 合格時、その frame の `annotations.verified=true`。
 - ログ 1 行（JSON）を `outputs/3e8d.../verification_log.txt` に追記。例:
