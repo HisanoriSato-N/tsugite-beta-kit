@@ -170,6 +170,12 @@ IE（生産技術）と品質管理（QC）の改善専門家です。
 """
 
 
+def _made_by(client, model) -> str:
+    if "emit_kaizen" in getattr(client, "wrote", ()):
+        return client.model
+    return model_label(model or settings.anthropic_model)
+
+
 def _kaizen_schema() -> Dict:
     return {
         "type": "object",
@@ -421,5 +427,5 @@ def build_analysis(
         "expected_savings_sec_total": savings_total,
         "expected_cycle_after_sec": after,
         "expected_savings_cost_jpy": _cost_jpy(savings_total, rate) if savings_total else None,
-        "generated_by": model_label(model or settings.anthropic_model) if suggestions else None,
+        "generated_by": _made_by(client, model) if suggestions else None,
     }

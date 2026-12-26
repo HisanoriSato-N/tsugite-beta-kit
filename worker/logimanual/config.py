@@ -49,6 +49,13 @@ class Settings:
     anthropic_api_key: str = field(default_factory=lambda: _env("ANTHROPIC_API_KEY", ""))
     anthropic_model: str = field(default_factory=lambda: _env("ANTHROPIC_MODEL", "latest"))
 
+    # --- 下書き用の Gemini（空なら使わず、全部 Claude が作る） ---
+    gemini_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY", "").strip())
+    gemini_model: str = field(default_factory=lambda: _env("GEMINI_MODEL", "gemini-3.8-flash"))
+    gemini_base_url: str = field(
+        default_factory=lambda: _env("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com")
+    )
+
     # --- ASR / OCR ---
     # Default to a CPU-safe model: the worker runs on CPU (Railway, no GPU), and
     # large-v3 there loads a ~3GB model that can OOM-kill the worker process

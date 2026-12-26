@@ -104,6 +104,7 @@ _EVIDENCE_RULES = f"""\
 # 動画に無いことの扱い（厳守）
 - 手順は、画面に映っているか、話で説明されている作業だけで作る。前後の流れから想像した作業を、
   手順・説明文・操作ボックスに書き足さない。
+- 数字・寸法・角度・時間・回数・道具の種類は、話か画面に出たものだけを書く。目安の数字を作らない。
 - safety_basis には、safety_warning の根拠を書く。
   - speech: 話の中で実際に注意している / screen: 画面の文字・標識・実際に起きた場面で示されている
   - general: 動画では触れていない、一般的な安全の知識から足した注意
@@ -613,6 +614,9 @@ def _merge_segments(parts: List[StructuredManual]) -> StructuredManual:
                     step_counter += 1
                     renumber.setdefault(str(st.get("step_no") or "").strip(), str(step_counter))
                     st["step_no"] = str(step_counter)
+                    for el in st.get("annotations") or []:  # 写真の丸の番号も通し番号に合わせる
+                        if isinstance(el, dict) and el.get("type") == "step_number":
+                            el["number"] = str(step_counter)
             sections.append(sec)
         for m in part.missing_steps or []:
             missing.append({**m, "after_step_no": renumber.get(m.get("after_step_no") or "", before_part)})

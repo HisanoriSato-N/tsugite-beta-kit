@@ -87,6 +87,7 @@ class RenderInputs:
     qr_data_uri: Optional[str] = None   # inline QR PNG data URI (None -> hidden)
     analysis: Optional[Dict] = None     # work_analysis.json dict (None -> section hidden)
     gaps: Optional[List[Dict]] = None   # まだ確認していない、抜けていそうな工程
+    ai_label: Optional[str] = None      # 作った AI の名前（None -> 設定の Claude）
     labels: Optional[Dict] = None       # translated UI labels (None -> ja defaults)
 
 
@@ -147,7 +148,7 @@ def _context(inputs: RenderInputs) -> Dict:
         "sections": inputs.sections,
         "glossary": inputs.glossary,
         "date": _today(),
-        "model_id": model_label(settings.anthropic_model),
+        "model_id": inputs.ai_label or model_label(settings.anthropic_model),
         "manual_url": inputs.manual_url,
         "qr_data_uri": inputs.qr_data_uri,
         "analysis": inputs.analysis,

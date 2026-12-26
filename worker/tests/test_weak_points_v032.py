@@ -194,7 +194,9 @@ def test_photo_is_taken_mid_action_and_retaken_when_the_scene_is_wrong(monkeypat
     miss = {"image_no": None, "box": None}
     choose = lambda answers, span=10.0: pipeline._choose_frame(_client(answers), step, kf(10.0), span, "v")  # noqa: E731
     assert choose([hit])[0].timestamp_sec == 14.0
-    frame, loc = choose([miss, {"image_no": 3, "box": [0, 0, 500, 500]}])
+    # 手順の時刻が遅れていても、少し前（5秒前・2秒前）の場面から拾える
+    assert choose([miss, {"image_no": 1, "box": None}])[0].timestamp_sec == 5.0
+    frame, loc = choose([miss, {"image_no": 4, "box": [0, 0, 500, 500]}])
     assert frame.timestamp_sec == 17.0 and loc.box == (0, 0, 100, 50)
     frame, loc = choose([miss, miss])
     assert frame.timestamp_sec == 14.0 and loc.image_no is None

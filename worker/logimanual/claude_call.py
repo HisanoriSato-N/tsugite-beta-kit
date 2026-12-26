@@ -63,6 +63,8 @@ def _has_tool_use(resp: Any, name: str) -> bool:
 
 def _log_usage(resp: Any, model_id: str, tool: Optional[dict]) -> None:
     u = getattr(resp, "usage", None)
+    used = getattr(resp, "model", None)  # 下書きを別の AI が作ったときは、その名前が入る
+    model_id = used if isinstance(used, str) else model_id
     usage_log.info(
         "claude_usage model=%s tool=%s in=%s out=%s stop=%s",
         model_id, (tool or {}).get("name"), getattr(u, "input_tokens", None),

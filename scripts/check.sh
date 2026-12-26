@@ -24,6 +24,7 @@ if [ "${1:-}" != "--after" ]; then
   if [ -f .env ]; then ok ".env があります"
     if grep -Eq '^ANTHROPIC_API_KEY=sk-ant-[A-Za-z0-9_-]{20,}' .env; then ok "Anthropic の API キーが入っています（中身は表示しません）"; else
       ng "Anthropic の API キーが入っていません" "bash scripts/setup_env.sh を実行し、表示に従ってキーを貼ってください"; fi
+    if grep -Eq '^GEMINI_API_KEY=.{20,}' .env; then ok "Gemini の API キーが入っています（下書きは Gemini、点検は Opus が行います）"; fi
   else ng ".env がありません" "bash scripts/setup_env.sh を実行してください"; fi
   if [ -f .env ]; then
     if grep -Eq '^TSUGITE_LOCAL_MODE=(1|true|yes|on)' .env; then ok "手元モード（ログインなし）の設定です"; else

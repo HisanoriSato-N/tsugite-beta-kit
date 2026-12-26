@@ -198,6 +198,7 @@ def render_translated(manual_id: str, lang: str) -> Dict[str, str]:
             raise RuntimeError(f"manual {manual_id} not found")
 
         inputs = build_translated_inputs(manual, translation, analysis, storage, labels)
+        inputs.ai_label = (_read_json(storage, storagemod.output_gaps_key(manual_id)) or {}).get("ai_label")
 
     md = render_stage.render_markdown(inputs)
     html = render_stage.render_html(inputs)
